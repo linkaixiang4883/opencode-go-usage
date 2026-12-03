@@ -383,7 +383,7 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 ## 附录 A：文件清单与校验和
 
-安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 10 个文件（含仓库根 `README.md` / `.gitignore` / `.gitattributes`） + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
+安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 11 个文件（含仓库根 `README.md` / `.gitignore` / `.gitattributes`） + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
@@ -397,6 +397,7 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 | `README.md` | 798 | `68cf5b6c4cd17fafaa3866906e8d3053090dcf52e8ebadb1d93b7d2628302d3a` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
+| `AGENTS.md` | 1437 | `10bc8ebb74f6a09352438aece0c0c18dc0791dd630a25f296c55d09453653141` |
 
 自查（可选）：
 
