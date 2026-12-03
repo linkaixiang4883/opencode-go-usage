@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 包版本 | `1.2.2`（文件校验和以附录 A 为准） |
-| 安装源 | 本文件所在的目录 = 插件树本身，同时是 **Git 仓库的子目录**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
+| 安装源 | 本文件所在的目录 = 插件树本身，同时是**独立 Git 仓库的根**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
 | 安装目标 | `<HERMES_HOME>/plugins/opencode-go-usage/` |
 | 派生目标（App 自动写，**不要手改**） | `<HERMES_HOME>/desktop-plugins/opencode-go-usage/` |
 | 要改的配置 | `<HERMES_HOME>/config.yaml` 的 `plugins.enabled`（用 CLI 改，别手编 YAML） |
@@ -19,7 +19,7 @@
 
 - `<HERMES_HOME>` / `$HH` = Hermes 主目录（获取办法见 §2.0，别猜路径）。
 - `<本目录>` = 你手上这份材料的解压目录 = 本文件（`AGENT-INSTALL.md`）所在目录 = **插件树本身**：要装进 `$HH/plugins/opencode-go-usage/` 的就是它。
-- `<仓库根目录>` = 包含本目录的那个 Git 仓库的根（`opencode-go-usage/` 是它的子目录）——本地 Git 安装命令要用到它。
+- `<仓库根目录>` = 本目录（独立仓库根）——本地 Git 安装命令要用到它。
 
 ---
 
@@ -83,24 +83,24 @@ hermes config env-path      # 例：C:\Users\<you>\AppData\Local\hermes\.env
 **从 GitHub**（其它 git 托管请用完整 URL，不要用 `owner/repo` 简写）：
 
 ```bash
-hermes plugins install linkaixiang4883/hermes-plugins/opencode-go-usage --enable     # owner/repo 简写；也接受完整 URL / GitHub tree URL
+hermes plugins install linkaixiang4883/opencode-go-usage --enable     # owner/repo 简写；也接受完整 URL / GitHub tree URL
 ```
 
-**从本地源码目录**（仓库已下载/解压到本机；本目录就是该仓库的子目录 `opencode-go-usage/`）：
+**从本地源码目录**（仓库已下载/解压到本机；本目录就是仓库根）：
 
 ```powershell
 # Windows（pwsh）——Windows 上 file:// 必须写成两斜杠 file://C:/…
 # （RFC 的三斜杠 file:///C:/… 会被 git 解析成 /C:/… 后失败，实测如此）
-$repo = '<仓库根目录绝对路径，如 C:/Users/me/Downloads/hermes-plugins>'
-hermes plugins install "file://$repo#opencode-go-usage" --enable
+$repo = '<仓库根目录绝对路径，如 C:/Users/me/Downloads/opencode-go-usage>'
+hermes plugins install "file://$repo" --enable
 ```
 
 ```bash
 # macOS / Linux
-hermes plugins install "file://<仓库根目录绝对路径>#opencode-go-usage" --enable
+hermes plugins install "file://<仓库根目录绝对路径>" --enable
 ```
 
-命令做的事：clone 到临时目录 → 取 `opencode-go-usage/` 子目录 → 装进 `$HH/plugins/opencode-go-usage/`
+命令做的事：clone 到临时目录 → 把仓库根装进 `$HH/plugins/opencode-go-usage/`
 → 写 `plugins.enabled` → 记录来源（以后 `hermes plugins update opencode-go-usage` 可更新）。
 成功标志（输出里找这两行）：`✓ Plugin opencode-go-usage enabled.` 和 `Restart the gateway for the plugin to take effect`。
 
@@ -383,7 +383,7 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 ## 附录 A：文件清单与校验和
 
-安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 7 个文件 + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
+安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 10 个文件（含仓库根 `README.md` / `.gitignore` / `.gitattributes`） + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
@@ -394,6 +394,9 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 | `dashboard/dist/index.js` | 304 | `45685cfc0675ce36620d347ba1a9026a8dd691fdcb52087c5f7671a76fa5a6a6` |
 | `desktop/plugin.js` | 20023 | `1ef3bd26fd17e4c478f50d5e5225a8f0fd8f454ce4b0667b3cf9785234800016` |
 | `tests/test_plugin_api.py` | 21731 | `ae6dc8f046de5fbaaaa0e088cc637ac7254159975644543260a4e7ad8b40f427` |
+| `README.md` | 798 | `68cf5b6c4cd17fafaa3866906e8d3053090dcf52e8ebadb1d93b7d2628302d3a` |
+| `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
+| `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
 
 自查（可选）：
 
@@ -412,8 +415,8 @@ key-based endpoints: `GET https://opencode.ai/zen/go/v1/usage` (OpenCode Go) or
 
 Install (agent-executed):
 
-1. Standard install: `hermes plugins install linkaixiang4883/hermes-plugins/opencode-go-usage --enable` (GitHub) or, from a local checkout,
-   `hermes plugins install "file://<repo-root>#opencode-go-usage" --enable` (on Windows the file URL must be `file://C:/…`, two slashes).
+1. Standard install: `hermes plugins install linkaixiang4883/opencode-go-usage --enable` (GitHub) or, from a local checkout,
+   `hermes plugins install "file://<repo-root>" --enable` (on Windows the file URL must be `file://C:/…`, two slashes).
    Manual copy still works as the offline fallback.
 2. `hermes plugins enable opencode-go-usage` (needed for the Python backend to be imported).
 3. Ask the user to fully restart the Hermes desktop app (backend import + desktop-half materialization
