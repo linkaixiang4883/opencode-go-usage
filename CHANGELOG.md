@@ -4,6 +4,14 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.3.1] - 2026-12-09
+
+### Removed
+- 撤销 1.3.0 的 rail「用量」页与 `ROUTES_AREA` / `SIDEBAR_NAV_AREA` / `PALETTE_AREA` 入口；桌面半只保留状态栏芯片。编码套餐用量原本就是底部状态标，不应单独占一个 rail 页面。
+
+### Changed
+- `tests/desktop_smoke.mjs` 改为断言「只注册 statusbar 芯片、不注册 rail 页面」，并校验芯片前缀/数值/详情菜单。
+
 ## [1.3.0] - 2026-12-09
 
 ### Fixed

@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 包版本 | `1.3.0`（文件校验和以附录 A 为准） |
+| 包版本 | `1.3.1`（文件校验和以附录 A 为准） |
 | 安装源 | 本文件所在的目录 = 插件树本身，同时是**独立 Git 仓库的根**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
 | 安装目标 | `<HERMES_HOME>/plugins/opencode-go-usage/` |
 | 派生目标（App 自动写，**不要手改**） | `<HERMES_HOME>/desktop-plugins/opencode-go-usage/` |
@@ -34,7 +34,7 @@
 |---|---|---|---|
 | agent 半 | `__init__.py` | 空 `register()` 占位，让插件在 CLI/仪表盘里是一个完整可管理的插件 | 无需重启 |
 | 后端半 | `dashboard/plugin_api.py` | FastAPI 路由 `/api/plugins/opencode-go-usage/{usage,gate}`，读凭证池 → 套餐注册表（`opencode-go` / `commandcode-goat`）选端点 → 归一化 | 该插件进 `plugins.enabled` **且** 承载它的后端进程重启 |
-| 桌面半 | `desktop/plugin.js` | 状态栏芯片 + 弹层；1.0 redesign 的 rail「用量」页（ESM，无构建） | App 把它复制到 `desktop-plugins/` 后热加载 |
+| 桌面半 | `desktop/plugin.js` | 仅状态栏芯片 + 弹层（ESM，无构建；没有 rail 页面） | App 把它复制到 `desktop-plugins/` 后热加载 |
 
 **它不做什么**（明确边界，别多做也别担心）：
 
@@ -116,7 +116,7 @@ hermes plugins install "file://<仓库根目录绝对路径>" --enable
 ```
 <HERMES_HOME>/plugins/opencode-go-usage/
 ├── AGENT-INSTALL.md             # 本说明书（随插件走；不参与附录 A 校验）
-├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.3.0, kind=standalone
+├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.3.1, kind=standalone
 ├── __init__.py                  # agent 半（空 register）
 ├── dashboard/
 │   ├── manifest.json            # tab.hidden=true + api=plugin_api.py
@@ -164,7 +164,7 @@ hermes plugins enable opencode-go-usage
 核对：
 
 ```bash
-hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.3.0
+hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.3.1
 hermes plugins doctor opencode-go-usage              # 期望 "OK: runtime discovery, manifest parsing, import, and registration passed"
 ```
 
@@ -288,7 +288,7 @@ hermes plugins doctor opencode-go-usage
 期望（逐字）：
 
 ```
-  manifest: opencode-go-usage 1.3.0 (standalone)
+  manifest: opencode-go-usage 1.3.1 (standalone)
   OK: runtime discovery, manifest parsing, import, and registration passed
 ```
 
@@ -395,15 +395,15 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `plugin.yaml` | 949 | `78a892c031c7d0756e7989dcf29993990d23b083cdb80374f64f9f77b47f91e9` |
+| `plugin.yaml` | 907 | `d2a7107f038e0cdf664cb4608ec61d2098397613bb3ceeb3e147d548c7feba9a` |
 | `__init__.py` | 718 | `e80ecf90e5f83917ff4151017a4dfa3634b361afa62860dbf8765f782a8a0258` |
 | `dashboard/manifest.json` | 406 | `e833176a95a16e7ddef16454b5b4133a0f2874dc808184a5cf01efcec6cdeb5d` |
 | `dashboard/plugin_api.py` | 30530 | `db1104c8e984a2fafe35f8b11b55317b6c5ae09efe48d3e9b1eff23f6ad0391a` |
 | `dashboard/dist/index.js` | 304 | `45685cfc0675ce36620d347ba1a9026a8dd691fdcb52087c5f7671a76fa5a6a6` |
-| `desktop/plugin.js` | 28442 | `02015c81e13b34f3318c2298e7055e9cc6aacea78062bb8a1b623f281b28e932` |
+| `desktop/plugin.js` | 20117 | `759c6ecce36fe8b1ba46c69d76f300e65dbff62efab6d33cb929df5ab66d058a` |
 | `tests/test_plugin_api.py` | 21731 | `ae6dc8f046de5fbaaaa0e088cc637ac7254159975644543260a4e7ad8b40f427` |
-| `tests/desktop_smoke.mjs` | 5688 | `8bd8ca8e8853087582c748f9514a9223dea3a30009a06b5d9afb659e1d86f368` |
-| `README.md` | 798 | `9e17bc74b5dd024c0bb2b65d5475d28c9e926d191fa8ba91f51d1ade693a305c` |
+| `tests/desktop_smoke.mjs` | 4997 | `5b791b5a5331b7bab5393e76126df94ccd678711bb952314f7de0cb08fb55912` |
+| `README.md` | 798 | `70726a8be75b27b883f8ff1e00d975414d912e2d6a8fa31680a407bd5df9777d` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
 | `AGENTS.md` | 1437 | `10bc8ebb74f6a09352438aece0c0c18dc0791dd630a25f296c55d09453653141` |

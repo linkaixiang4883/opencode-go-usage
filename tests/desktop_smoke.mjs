@@ -1,6 +1,8 @@
-/* opencode-go-usage 桌面半冒烟：桩 SDK → 真 ESM 装载 → 注册 → 渲染 rail 页面。
+/* opencode-go-usage 桌面半冒烟：桩 SDK → 真 ESM 装载 → 注册 → 渲染状态栏芯片。
  * 跑法：node tests/desktop_smoke.mjs desktop/plugin.js
  * 期望末行：DESKTOP: PASS
+ *
+ * 本插件没有 rail 页面：桌面半只注册 statusbar 芯片，未命中编码套餐时芯片不注册。
  */
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,35 +25,35 @@ function writeModule(file, code) {
 
 writeModule('@hermes/plugin-sdk/package.json', JSON.stringify({ name: '@hermes/plugin-sdk', type: 'module', main: 'index.js', exports: { '.': './index.js' } }))
 writeModule('@hermes/plugin-sdk/index.js', `
-export const invalidates = [];
-export const queryClient = { invalidateQueries: async (arg) => { invalidates.push(arg); } };
-export const ROUTES_AREA = 'routes';
-export const SIDEBAR_NAV_AREA = 'sidebar.nav';
-export const PALETTE_AREA = 'palette';
+export const queryClient = { invalidateQueries: async () => {} };
 export const STATUSBAR_AREAS = { left: 'statusBar.left', right: 'statusBar.right' };
 export const haptic = () => {};
-export const Badge = (props) => ({ type: 'span', props: props || {} });
-export const Button = (props) => ({ type: 'button', props: props || {} });
-export const EmptyState = (props) => ({ type: 'div', props: { ...(props || {}), 'data-empty': true } });
-export const ErrorState = (props) => ({ type: 'div', props: { ...(props || {}), 'data-error': true } });
 export const host = {
-  navigate: (p) => { globalThis.__nav = p; },
   state: {
     model: { get: () => 'opencode-go/deepseek-v4.1-flash', subscribe: () => () => {} },
     focusedStoredSessionId: { get: () => 's1', subscribe: () => () => {} }
   }
 };
 export function usePluginI18n() { return (key) => key; }
-export function useQuery(opts) {
-  if (opts && typeof opts.queryFn === 'function') {
-    try { const p = opts.queryFn(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch {}
-  }
+export function useQuery() {
   return { data: globalThis.__usageData, isPending: false, isFetching: false, isError: false };
 }
 `)
 writeModule('react/package.json', JSON.stringify({ name: 'react', type: 'module', main: 'index.js', exports: { '.': './index.js', './jsx-runtime': './jsx-runtime.js' } }))
 writeModule('react/index.js', `export function useState(v){ return [v, () => {}]; } export default {};`)
 writeModule('react/jsx-runtime.js', `export function jsx(type, props, key) { return { type, props: props || {}, key }; } export function jsxs(type, props, key) { return { type, props: props || {}, key }; } export const Fragment = 'Fragment';`)
+
+globalThis.__usageData = {
+  ok: true,
+  provider: { id: 'opencode-go', short: 'Go', display: 'OpenCode Go', kind: 'windows' },
+  windows: [
+    { id: 'rolling', label: 'Rolling', percent: 42, status: 'ok', resetsAt: new Date(Date.now() + 3600e3).toISOString() },
+    { id: 'weekly', label: 'Weekly', percent: 18, status: 'ok' }
+  ],
+  key: { poolStatus: 'ok', fallback: false },
+  poolSize: 1,
+  fetchedAt: new Date().toISOString()
+}
 
 const target = path.join(root, 'plugin.mjs')
 copyFileSync(srcFile, target)
@@ -72,31 +74,14 @@ const ctx = {
   i18n: { register: () => {}, t: (key) => key }
 }
 mod.default.register(ctx)
-await new Promise(r => setTimeout(r, 0))
+await new Promise(r => setTimeout(r, 10))
 
-const route = registered.find(c => c.area === 'routes')
-const nav = registered.find(c => c.area === 'sidebar.nav')
-const palette = registered.find(c => c.area === 'palette')
-check('④ 注册 rail 页面 /opencode-go-usage', !!(route && route.data && route.data.path === '/opencode-go-usage' && typeof route.render === 'function'), JSON.stringify(route && route.data))
-check('⑤ 注册侧栏导航', !!(nav && nav.data && nav.data.path === '/opencode-go-usage' && nav.data.label === 'pageNav'), JSON.stringify(nav && nav.data))
-check('⑥ 注册 ⌘K 命令', !!(palette && palette.data && typeof palette.data.run === 'function'))
+check('④ 不注册 rail 页面', !registered.some(c => c.area === 'routes'))
+check('⑤ 不注册侧栏导航 / 命令面板', !registered.some(c => c.area === 'sidebar.nav' || c.area === 'palette'))
 
-globalThis.__usageData = {
-  ok: true,
-  provider: { id: 'opencode-go', short: 'Go', display: 'OpenCode Go', kind: 'windows' },
-  windows: [{ id: 'rolling', label: 'Rolling', percent: 42, status: 'ok', resetsAt: new Date(Date.now() + 3600e3).toISOString() }],
-  key: { poolStatus: 'ok', fallback: false },
-  poolSize: 1,
-  fetchedAt: new Date().toISOString()
-}
-let tree
-try {
-  tree = route.render()
-  if (tree && typeof tree.type === 'function') tree = tree.type(tree.props)
-} catch (e) {
-  check('⑦ 页面渲染不抛异常', false, String((e && e.stack) || e))
-}
-check('⑦ 页面渲染不抛异常', !!tree)
+const chip = registered.find(c => c.area === 'statusBar.right' && c.id === 'chip')
+check('⑥ 命中套餐时注册状态栏芯片', !!chip, JSON.stringify(registered.map(c => ({ id: c.id, area: c.area }))))
+
 function texts(node, out = []) {
   if (node == null || node === false) return out
   if (Array.isArray(node)) { for (const n of node) texts(n, out); return out }
@@ -104,8 +89,18 @@ function texts(node, out = []) {
   if (node.props) texts(node.props.children, out)
   return out
 }
-const page = texts(tree).join(' ')
-check('⑧ 页面有标题与窗口数据', page.includes('pageTitle') && page.includes('Rolling') && page.includes('42%'), page.slice(0, 160))
+
+let label = ''
+let detail = ''
+if (chip) {
+  const renderEl = el => (el && typeof el.type === 'function' ? el.type(el.props) : el)
+  label = texts(renderEl(chip.data.label)).join(' ')
+  detail = texts(renderEl(chip.data.detail)).join(' ')
+}
+check('⑦ 芯片前缀显示 provider.short', label.includes('Go'), label)
+check('⑧ 芯片数值显示最紧张窗口', detail.includes('42%') && detail.includes('█'), detail)
+check('⑨ 芯片带详情菜单', !!(chip && typeof chip.data.menuContent === 'function'))
+
 const failed = results.filter(r => !r.ok).map(r => r.name)
 console.log('')
 console.log(failed.length ? 'FAILED: ' + failed.join(', ') : 'DESKTOP: PASS')
