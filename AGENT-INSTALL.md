@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 包版本 | `1.2.2`（文件校验和以附录 A 为准） |
+| 包版本 | `1.3.0`（文件校验和以附录 A 为准） |
 | 安装源 | 本文件所在的目录 = 插件树本身，同时是**独立 Git 仓库的根**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
 | 安装目标 | `<HERMES_HOME>/plugins/opencode-go-usage/` |
 | 派生目标（App 自动写，**不要手改**） | `<HERMES_HOME>/desktop-plugins/opencode-go-usage/` |
@@ -34,7 +34,7 @@
 |---|---|---|---|
 | agent 半 | `__init__.py` | 空 `register()` 占位，让插件在 CLI/仪表盘里是一个完整可管理的插件 | 无需重启 |
 | 后端半 | `dashboard/plugin_api.py` | FastAPI 路由 `/api/plugins/opencode-go-usage/{usage,gate}`，读凭证池 → 套餐注册表（`opencode-go` / `commandcode-goat`）选端点 → 归一化 | 该插件进 `plugins.enabled` **且** 承载它的后端进程重启 |
-| 桌面半 | `desktop/plugin.js` | 状态栏芯片 + 弹层（ESM，无构建） | App 把它复制到 `desktop-plugins/` 后热加载 |
+| 桌面半 | `desktop/plugin.js` | 状态栏芯片 + 弹层；1.0 redesign 的 rail「用量」页（ESM，无构建） | App 把它复制到 `desktop-plugins/` 后热加载 |
 
 **它不做什么**（明确边界，别多做也别担心）：
 
@@ -116,7 +116,7 @@ hermes plugins install "file://<仓库根目录绝对路径>" --enable
 ```
 <HERMES_HOME>/plugins/opencode-go-usage/
 ├── AGENT-INSTALL.md             # 本说明书（随插件走；不参与附录 A 校验）
-├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.2.2, kind=standalone
+├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.3.0, kind=standalone
 ├── __init__.py                  # agent 半（空 register）
 ├── dashboard/
 │   ├── manifest.json            # tab.hidden=true + api=plugin_api.py
@@ -125,7 +125,8 @@ hermes plugins install "file://<仓库根目录绝对路径>" --enable
 ├── desktop/
 │   └── plugin.js                # 桌面半（状态栏芯片）
 └── tests/
-    └── test_plugin_api.py       # 离线自检脚本（§6.1 用）
+    ├── test_plugin_api.py       # 离线自检脚本（§6.1 用）
+    └── desktop_smoke.mjs        # 桌面半冒烟
 ```
 
 Windows PowerShell（7+）：
@@ -163,7 +164,7 @@ hermes plugins enable opencode-go-usage
 核对：
 
 ```bash
-hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.2.2
+hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.3.0
 hermes plugins doctor opencode-go-usage              # 期望 "OK: runtime discovery, manifest parsing, import, and registration passed"
 ```
 
@@ -259,6 +260,13 @@ HH="$(dirname "$(hermes config path)")"
 FAILURES: 无 —— 全部通过
 ```
 
+
+改过桌面半时，另跑：
+
+```bash
+node tests/desktop_smoke.mjs desktop/plugin.js   # 期望 DESKTOP: PASS
+```
+
  并且 ① 打印 Go 的三个窗口百分比；①b 打印 GOAT 的两到三个（`planId` 查不到套餐表或订阅接口失败时只有 5h/周），例如 `[1, 0, 69]`：
 
 ```
@@ -280,7 +288,7 @@ hermes plugins doctor opencode-go-usage
 期望（逐字）：
 
 ```
-  manifest: opencode-go-usage 1.2.2 (standalone)
+  manifest: opencode-go-usage 1.3.0 (standalone)
   OK: runtime discovery, manifest parsing, import, and registration passed
 ```
 
@@ -383,18 +391,19 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 ## 附录 A：文件清单与校验和
 
-安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 11 个文件（含仓库根 `README.md` / `.gitignore` / `.gitattributes`） + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
+安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 12 个文件（含仓库根 `README.md` / `.gitignore` / `.gitattributes`） + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `plugin.yaml` | 907 | `5987ba43b38611644e227b1091f3fafd9042cc51bbee316aceade951436df5d0` |
+| `plugin.yaml` | 949 | `78a892c031c7d0756e7989dcf29993990d23b083cdb80374f64f9f77b47f91e9` |
 | `__init__.py` | 718 | `e80ecf90e5f83917ff4151017a4dfa3634b361afa62860dbf8765f782a8a0258` |
-| `dashboard/manifest.json` | 406 | `ceb57341df5f31e46521c5c522d6d37293fa2b2bd11adc0d389708e9e7f46c2c` |
+| `dashboard/manifest.json` | 406 | `e833176a95a16e7ddef16454b5b4133a0f2874dc808184a5cf01efcec6cdeb5d` |
 | `dashboard/plugin_api.py` | 30530 | `db1104c8e984a2fafe35f8b11b55317b6c5ae09efe48d3e9b1eff23f6ad0391a` |
 | `dashboard/dist/index.js` | 304 | `45685cfc0675ce36620d347ba1a9026a8dd691fdcb52087c5f7671a76fa5a6a6` |
-| `desktop/plugin.js` | 20023 | `1ef3bd26fd17e4c478f50d5e5225a8f0fd8f454ce4b0667b3cf9785234800016` |
+| `desktop/plugin.js` | 28442 | `02015c81e13b34f3318c2298e7055e9cc6aacea78062bb8a1b623f281b28e932` |
 | `tests/test_plugin_api.py` | 21731 | `ae6dc8f046de5fbaaaa0e088cc637ac7254159975644543260a4e7ad8b40f427` |
-| `README.md` | 798 | `68cf5b6c4cd17fafaa3866906e8d3053090dcf52e8ebadb1d93b7d2628302d3a` |
+| `tests/desktop_smoke.mjs` | 5688 | `8bd8ca8e8853087582c748f9514a9223dea3a30009a06b5d9afb659e1d86f368` |
+| `README.md` | 798 | `9e17bc74b5dd024c0bb2b65d5475d28c9e926d191fa8ba91f51d1ade693a305c` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
 | `AGENTS.md` | 1437 | `10bc8ebb74f6a09352438aece0c0c18dc0791dd630a25f296c55d09453653141` |

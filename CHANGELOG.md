@@ -4,7 +4,7 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
-## [Unreleased]
+## [1.3.0] - 2026-12-09
 
 ### Fixed
 - 单测放宽 GOAT 重置时间断言：未开始（`percent=0`）的窗口上游不给 `resetsAt`，只对 `percent>0` 的窗口要求 ISO 8601。
@@ -15,6 +15,8 @@
 - 附录 A 按当前文件重算 `tests/test_plugin_api.py` 的字节数与 sha256。
 
 ### Added
+- **桌面 rail「用量」页**：1.0 redesign 默认不显示插件 statusbar；新增 `ROUTES_AREA` / `SIDEBAR_NAV_AREA` / `PALETTE_AREA` 入口与全页用量卡片，classic statusbar 芯片保留。
+- 新增桌面半 `tests/desktop_smoke.mjs`（注册 + 页面渲染）。
 - 新增本 `CHANGELOG.md`。
 
 ## [1.2.2] - 2026-11-11

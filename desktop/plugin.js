@@ -22,7 +22,10 @@
  * Electron 主进程会把它复制到 desktop-plugins/<id>/ 并打上 .hermes-package.json
  * 标记（源文件更新后需要一次 Rescan / 重开 App 触发同步，之后热重载生效）。
  */
-import { haptic, host, queryClient, STATUSBAR_AREAS, usePluginI18n, useQuery } from '@hermes/plugin-sdk'
+import {
+  haptic, host, queryClient, STATUSBAR_AREAS, usePluginI18n, useQuery,
+  ROUTES_AREA, SIDEBAR_NAV_AREA, PALETTE_AREA, Badge, Button, EmptyState, ErrorState
+} from '@hermes/plugin-sdk'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'opencode-go-usage'
@@ -459,6 +462,155 @@ function UsagePanel() {
   })
 }
 
+// ---------------------------------------------------------------------------
+// 全页视图：1.0 redesign 默认没有插件 status bar，rail 页面是稳定入口
+// ---------------------------------------------------------------------------
+
+const pageStyles = {
+  page: {
+    height: '100%', minHeight: 0, overflowY: 'auto', boxSizing: 'border-box',
+    padding: '28px 32px 32px', display: 'flex', flexDirection: 'column', gap: '18px',
+    color: 'var(--ui-text-secondary)'
+  },
+  header: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' },
+  title: { margin: 0, fontSize: '18px', lineHeight: '24px', fontWeight: 600, color: 'var(--ui-text-primary)' },
+  subtitle: { margin: '4px 0 0', fontSize: '12px', lineHeight: '18px', color: 'var(--ui-text-tertiary)' },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' },
+  card: {
+    display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px 16px',
+    border: '1px solid var(--ui-stroke-secondary)', borderRadius: '6px',
+    background: 'var(--ui-bg-elevated)'
+  },
+  cardHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' },
+  label: { fontSize: '12px', lineHeight: '17px', color: 'var(--ui-text-secondary)' },
+  value: { fontSize: '22px', lineHeight: '28px', fontWeight: 600, color: 'var(--ui-text-primary)', fontVariantNumeric: 'tabular-nums' },
+  bar: { height: '5px', borderRadius: '999px', overflow: 'hidden', background: 'var(--ui-stroke-tertiary)' },
+  barFill: { height: '100%', borderRadius: '999px' },
+  footnote: { fontSize: '11px', lineHeight: '16px', color: 'var(--ui-text-quaternary)' },
+  footer: {
+    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
+    marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid var(--ui-stroke-tertiary)',
+    fontSize: '11px', color: 'var(--ui-text-quaternary)'
+  }
+}
+
+function toneVariant(percent) {
+  return percent >= 75 ? 'destructive' : percent >= 50 ? 'warn' : 'success'
+}
+
+function PageWindowCard({ t, win }) {
+  const color = TONE_COLORS[toneOf(win.percent)]
+  const reset = win.resetsAt ? resetText(win.resetsAt) : ''
+  return jsxs('div', { style: pageStyles.card, 'data-window': win.key }, [
+    jsxs('div', { style: pageStyles.cardHead, children: [
+      jsx('span', { style: pageStyles.label, children: windowLabel(t, win) }),
+      jsx(Badge, { variant: toneVariant(win.percent), size: 'xs', children: `${win.percent}%` })
+    ] }),
+    jsx('div', { style: pageStyles.bar, children: jsx('div', {
+      style: Object.assign({}, pageStyles.barFill, {
+        width: `${Math.min(100, Math.max(0, win.percent))}%`, background: color
+      })
+    }) }),
+    reset ? jsx('span', { style: pageStyles.footnote, children: t('resetIn', reset) }) : null
+  ])
+}
+
+function UsagePage() {
+  const t = usePluginI18n(ID)
+  const query = useUsage()
+  const data = query.data
+  const ready = usableData(data)
+  const isBalance = ready && data.provider.kind === 'balance'
+  const windows = ready && !isBalance ? windowsOf(data.windows) : null
+  const top = windows ? topWindow(windows) : null
+
+  const refresh = () => {
+    haptic('tap')
+    forceNext = true
+    queryClient.invalidateQueries({ queryKey: [ID, 'usage', activeProviderId || 'none'] })
+  }
+
+  const header = jsxs('div', { style: pageStyles.header, children: [
+    jsxs('div', { children: [
+      jsxs('h1', { style: pageStyles.title, children: [
+        t('pageTitle'),
+        ready ? jsx(Badge, { variant: 'outline', size: 'xs', style: { marginLeft: '8px' },
+          children: data.provider.short || data.provider.display || '' }) : null
+      ] }),
+      jsx('p', { style: pageStyles.subtitle, children: t('pageSubtitle') })
+    ] }),
+    jsx(Button, { variant: 'outline', size: 'xs', onClick: refresh,
+      children: query.isFetching ? t('refreshing') : t('refresh') })
+  ] })
+
+  let body
+  if (!activeProviderId) {
+    body = jsx(EmptyState, {
+      title: t('pageNoPlan'),
+      description: t('pageNoPlanHint')
+    })
+  } else if (!data && query.isPending) {
+    body = jsx('div', { style: pageStyles.footnote, children: t('loading') })
+  } else if (data && data.ok === false) {
+    body = jsx(ErrorState, {
+      title: t('pageError'),
+      description: reasonText(t, data.error),
+      children: jsx(Button, { variant: 'outline', size: 'sm', onClick: refresh, children: t('refresh') })
+    })
+  } else if (query.isError && !data) {
+    body = jsx(ErrorState, {
+      title: t('pageError'),
+      description: t('errBackend'),
+      children: jsx(Button, { variant: 'outline', size: 'sm', onClick: refresh, children: t('refresh') })
+    })
+  } else if (!ready) {
+    body = jsx(EmptyState, {
+      title: t('pageNoData'),
+      description: reasonFromQuery(t, query)
+    })
+  } else if (data.key && data.key.error) {
+    body = jsx(ErrorState, {
+      title: t('pageError'),
+      description: reasonText(t, data.key.error),
+      children: jsx(Button, { variant: 'outline', size: 'sm', onClick: refresh, children: t('refresh') })
+    })
+  } else if (isBalance) {
+    body = jsx('div', { style: pageStyles.grid, children: jsxs('div', { style: pageStyles.card, children: [
+      jsx('span', { style: pageStyles.label, children: t('balanceLabel') }),
+      jsx('span', { style: pageStyles.value, children: fmtBalance(data.balance) })
+    ] }) })
+  } else {
+    body = jsxs('div', { style: pageStyles.grid, children: [
+      ...windows.map(win => jsx(PageWindowCard, { t, win }, `card-${win.key}`)),
+      jsxs('div', { style: pageStyles.card, children: [
+        jsx('span', { style: pageStyles.label, children: t('topWindowLabel') }),
+        jsx('span', { style: pageStyles.value, children: `${top.percent}%` }),
+        jsx('span', { style: pageStyles.footnote, children: windowLabel(t, top) })
+      ] }, 'summary')
+    ] })
+  }
+
+  const notes = []
+  if (data && data.key && data.key.fallback) notes.push(t('noteFallback'))
+  if (data && data.key && data.key.poolStatus === 'exhausted') {
+    const thaw = data.key.cooldownUntil ? fmtTime(new Date(data.key.cooldownUntil * 1000).toISOString()) : ''
+    notes.push(t('noteCooling', thaw || '—'))
+  }
+  const updated = data && data.fetchedAt ? t('updatedAt', fmtTime(data.fetchedAt)) : ''
+  const pool = data && data.poolSize ? t('poolSize', String(data.poolSize)) : ''
+
+  return jsxs('div', { style: pageStyles.page, 'data-slot': 'opencode-go-usage-page', children: [
+    header,
+    body,
+    notes.length ? jsx('p', { style: pageStyles.footnote, children: notes.join(' · ') }) : null,
+    jsxs('div', { style: pageStyles.footer, children: [
+      jsx('span', { children: updated }),
+      jsx('span', { children: pool })
+    ] })
+  ] })
+}
+
+
 const BUNDLES = {
   en: {
     chipTitle: 'Coding plan usage — click for details',
@@ -468,6 +620,15 @@ const BUNDLES = {
     'chipToggle_opencode-go': 'OpenCode Go usage',
     'chipToggle_commandcode-goat': 'Command Code GOAT usage',
     panelTitle: 'Usage',
+    pageTitle: 'Coding plan usage',
+    pageNav: 'Usage',
+    pageSubtitle: 'Rolling, weekly and monthly limits for the active coding-plan provider.',
+    pageNoPlan: 'No coding plan active',
+    pageNoPlanHint: 'Switch to an OpenCode Go or Command Code GOAT model to see usage.',
+    pageNoData: 'No usage data',
+    pageError: 'Couldn’t load usage',
+    balanceLabel: 'Balance',
+    topWindowLabel: 'Most constrained window',
     win_rolling: 'Rolling 5h',
     win_weekly: 'Weekly',
     win_monthly: 'Monthly',
@@ -499,6 +660,15 @@ const BUNDLES = {
     'chipToggle_opencode-go': 'OpenCode Go 用量',
     'chipToggle_commandcode-goat': 'Command Code GOAT 用量',
     panelTitle: '用量',
+    pageTitle: '编码套餐用量',
+    pageNav: '用量',
+    pageSubtitle: '当前编码套餐的滚动、周、月额度。',
+    pageNoPlan: '当前没有编码套餐',
+    pageNoPlanHint: '切到 OpenCode Go 或 Command Code GOAT 模型后显示用量。',
+    pageNoData: '暂无用量数据',
+    pageError: '读取用量失败',
+    balanceLabel: '余额',
+    topWindowLabel: '最紧张的窗口',
     win_rolling: '滚动 5h',
     win_weekly: '周',
     win_monthly: '月',
@@ -532,6 +702,30 @@ export default {
     rest = path => ctx.rest(path)
     ctx.i18n.register(BUNDLES)
     tRef = ctx.i18n.t
+
+    // 1.0 redesign 不再保证插件 status bar；rail 页面是稳定入口。
+    ctx.register({
+      id: 'usage-page',
+      area: ROUTES_AREA,
+      data: { path: '/opencode-go-usage' },
+      render: () => jsx(UsagePage, {})
+    })
+    ctx.register({
+      id: 'usage-nav',
+      area: SIDEBAR_NAV_AREA,
+      order: 80,
+      data: { path: '/opencode-go-usage', label: tRef('pageNav'), codicon: 'graph' }
+    })
+    ctx.register({
+      id: 'usage-open',
+      area: PALETTE_AREA,
+      data: {
+        id: 'opencode-go-usage.open',
+        label: tRef('pageTitle'),
+        keywords: ['usage', 'quota', 'opencode', 'go', 'goat', '用量'],
+        run: () => host.navigate('/opencode-go-usage')
+      }
+    })
 
     // 模型门控：模型 / 焦点会话变化 → 重新判定芯片是否该出现
     const unsubscribeModel = host.state.model.subscribe(() => {
