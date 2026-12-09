@@ -4,6 +4,12 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.3.2] - 2026-12-09
+
+### Fixed
+
+- `dashboard/manifest.json` 的版本对齐已发布的 `plugin.yaml` 1.3.1（原仍写 1.3.0）。
+
 ## [1.3.1] - 2026-12-09
 
 ### Removed
@@ -23,7 +29,7 @@
 - 附录 A 按当前文件重算 `tests/test_plugin_api.py` 的字节数与 sha256。
 
 ### Added
-- **桌面 rail「用量」页**：1.0 redesign 默认不显示插件 statusbar；新增 `ROUTES_AREA` / `SIDEBAR_NAV_AREA` / `PALETTE_AREA` 入口与全页用量卡片，classic statusbar 芯片保留。
+- **桌面 rail「用量」页（1.3.1 已撤销）**：1.3.0 曾错误假设 1.0 默认不显示插件 statusbar；实际 1.0 仍显示底部芯片。rail 页与 `ROUTES_AREA` / `SIDEBAR_NAV_AREA` / `PALETTE_AREA` 入口属误加，1.3.1 已删除，只保留 classic statusbar 芯片。
 - 新增桌面半 `tests/desktop_smoke.mjs`（注册 + 页面渲染）。
 - 新增本 `CHANGELOG.md`。
 
