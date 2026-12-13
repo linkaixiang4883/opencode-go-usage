@@ -4,6 +4,14 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.3.3] - 2026-12-13
+
+### Fixed
+
+- 文档：AGENTS 新增「架构、接口与排障」节收纳注册表与模型门控语义，并补并发边界行。
+
+- 文档：纠正状态落点说明（无插件状态文件，用量走后端内存缓存），AGENTS 补文档地图与技能指针。
+
 ## [1.3.2] - 2026-12-09
 
 ### Fixed

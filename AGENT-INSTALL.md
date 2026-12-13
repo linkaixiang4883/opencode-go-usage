@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 包版本 | `1.3.2`（文件校验和以附录 A 为准） |
+| 包版本 | `1.3.3`（文件校验和以附录 A 为准） |
 | 安装源 | 本文件所在的目录 = 插件树本身，同时是**独立 Git 仓库的根**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
 | 安装目标 | `<HERMES_HOME>/plugins/opencode-go-usage/` |
 | 派生目标（App 自动写，**不要手改**） | `<HERMES_HOME>/desktop-plugins/opencode-go-usage/` |
@@ -395,18 +395,18 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `plugin.yaml` | 907 | `4563f54ac7116d378f9d9a84998bcd611f488f2201c14d2b94517149a452869b` |
+| `plugin.yaml` | 907 | `90eddbbc12ce3df603c98a05e47700f009c4dead3f6e98db87d0cc7fe5752354` |
 | `__init__.py` | 718 | `e80ecf90e5f83917ff4151017a4dfa3634b361afa62860dbf8765f782a8a0258` |
-| `dashboard/manifest.json` | 406 | `de98425537a83e31b613c806ee079dee30066616bc5669c1f291f5b3f34cbae4` |
+| `dashboard/manifest.json` | 406 | `dc5363c699af0fe7d25fcd5756c6b14e93cb898282756e51f090080e0c7c71ff` |
 | `dashboard/plugin_api.py` | 30530 | `db1104c8e984a2fafe35f8b11b55317b6c5ae09efe48d3e9b1eff23f6ad0391a` |
 | `dashboard/dist/index.js` | 304 | `45685cfc0675ce36620d347ba1a9026a8dd691fdcb52087c5f7671a76fa5a6a6` |
 | `desktop/plugin.js` | 20117 | `759c6ecce36fe8b1ba46c69d76f300e65dbff62efab6d33cb929df5ab66d058a` |
 | `tests/test_plugin_api.py` | 21731 | `ae6dc8f046de5fbaaaa0e088cc637ac7254159975644543260a4e7ad8b40f427` |
 | `tests/desktop_smoke.mjs` | 4997 | `5b791b5a5331b7bab5393e76126df94ccd678711bb952314f7de0cb08fb55912` |
-| `README.md` | 798 | `1afc518f527739be4dc9de773b3e5512d274ee5b2db0ebc9cb5694a6e6d1a1ce` |
+| `README.md` | 791 | `4ada3ecfcf6cce40ab8528c3c4960ac81ef053349649400481ed616ffab496b4` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
-| `AGENTS.md` | 1730 | `c3532176b27342b7b55d42a0d9db4543e4d9a3be21ad3456446a6a35819df7a0` |
+| `AGENTS.md` | 3546 | `e4849d53134cbed74f2d3a5c9eb0da18ffac5c561de74e014df82f7b6efaed6d` |
 
 自查（可选）：
 

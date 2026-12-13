@@ -20,4 +20,4 @@ hermes plugins install linkaixiang4883/opencode-go-usage --enable
 
 ## 版本
 
-当前 `1.3.2`。状态数据写在 `$HERMES_HOME/plugin-data/opencode-go-usage/`，不写插件目录。
+当前 `1.3.3`。无插件状态文件（用量只走后端内存缓存）；不写插件目录。
