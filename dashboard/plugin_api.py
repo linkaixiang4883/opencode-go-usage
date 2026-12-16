@@ -33,8 +33,10 @@ ProviderSpec 字段：
        ② 会话在 state.db 里的 provider（本行解析不出时沿 parent_session_id 回溯，
        覆盖自动压缩轮转窗口）→ ③ 配置默认 provider 三级解析，
        回 {matched, provider, resolvedProvider, resolvedFrom}
+  POST /opendesign/login/start             OpenDesign 设备码登录：创建/复用授权（无在途 5s 冷却）
+  GET  /opendesign/login/status[?force=1]  轮询设备码状态；批准后写 .env 的 OPENDESIGN_CONTROL_KEY 并清缓存
 
-当前已实现：opencode-go、commandcode-goat。
+当前已实现：opencode-go、commandcode-goat、opendesign。
 
   commandcode-goat —— Command Code GOAT（$70/月；5h 上限 $14、每周 $35、月额度 $70）。
   取数端点（免登录，API key 与调模型同一把；cli.mjs 实测契约）：
@@ -52,6 +54,8 @@ import json
 import logging
 import os
 import re
+import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -175,7 +179,8 @@ def _pool_entries(auth: Any, spec: "ProviderSpec") -> list[dict[str, Any]]:
 
 def _env_entry_for(spec: "ProviderSpec") -> Optional[dict[str, Any]]:
     for name in spec.key_envs:
-        value = os.environ.get(name) or _env_file_value(name)
+        value = (_env_file_value(name) or os.environ.get(name)) if spec.prefer_dotenv \
+            else (os.environ.get(name) or _env_file_value(name))
         if value:
             return {
                 "id": "env",
@@ -303,6 +308,28 @@ def _http_json(url: str, secret: str, user_agent: str) -> tuple[Optional[Any], O
         kind = {401: "unauthorized", 403: "entitlement"}.get(exc.code, f"http_{exc.code}")
         return None, {"kind": kind, "message": f"HTTP {exc.code}"}
     except Exception as exc:  # URLError / timeout / JSON 解析等
+        name = type(exc).__name__.lower()
+        return None, {"kind": "timeout" if "timeout" in name else "network", "message": type(exc).__name__}
+
+
+def _post_json(url: str, payload: dict, user_agent: str) -> tuple[Optional[Any], Optional[dict]]:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": user_agent,
+        },
+    )
+    try:
+        with _OPENER.open(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+            return json.loads(response.read().decode("utf-8", errors="replace")), None
+    except urllib.error.HTTPError as exc:
+        kind = {401: "unauthorized", 403: "entitlement"}.get(exc.code, f"http_{exc.code}")
+        return None, {"kind": kind, "message": f"HTTP {exc.code}"}
+    except Exception as exc:
         name = type(exc).__name__.lower()
         return None, {"kind": "timeout" if "timeout" in name else "network", "message": type(exc).__name__}
 
@@ -458,6 +485,144 @@ def _fetch_commandcode_windows(secret: str) -> tuple[Optional[dict], Optional[di
         return None, {"kind": "malformed", "message": f"{type(exc).__name__}: unexpected response shape"}
 
 
+# ---------------------------------------------------------------------------
+# OpenDesign（amr-api.open-design.ai 控制面）—— 账号级 controlKey 的 5h/7d 窗口
+# ---------------------------------------------------------------------------
+
+OPENDESIGN_CONSOLE_BASE = "https://amr-api.open-design.ai/api/v1"
+OPENDESIGN_CONTROL_KEY_ENV = "OPENDESIGN_CONTROL_KEY"
+_OD_ERROR_MAP = {"unauthorized": "login_required", "entitlement": "forbidden", "http_404": "workspace_missing"}
+
+
+def _od_get_json(url: str, secret: str) -> tuple[Optional[Any], Optional[dict]]:
+    data, error = _http_json(url, secret, PLUGIN_USER_AGENT)
+    if error:
+        kind = str(error.get("kind") or "")
+        if kind.startswith("http_5"):
+            kind = "upstream"
+        return None, {**error, "kind": _OD_ERROR_MAP.get(kind, kind)}
+    return data, None
+
+
+def _od_window_id(duration: int) -> str:
+    if duration == 18000:
+        return "rolling"
+    if duration == 604800:
+        return "weekly"
+    return f"w{duration}"
+
+
+def _od_window_label(window_id: str, duration: int) -> str:
+    return {"rolling": "5h", "weekly": "7d"}.get(window_id, f"{duration // 3600}h")
+
+
+def _fetch_opendesign_windows(secret: str) -> tuple[Optional[dict], Optional[dict]]:
+    """OpenDesign：workspaces/current → billing/preflight → codingPlan.windows[]。"""
+    ws_data, ws_err = _od_get_json(f"{OPENDESIGN_CONSOLE_BASE}/workspaces/current", secret)
+    if ws_err:
+        return None, ws_err
+    ws_body = ws_data if isinstance(ws_data, dict) else {}
+    workspace_id = str(ws_body.get("activeWorkspaceId") or ws_body.get("workspaceId") or "").strip()
+    if not workspace_id:
+        return None, {"kind": "no_workspace", "message": "no workspace id in response"}
+    pf_data, pf_err = _od_get_json(
+        f"{OPENDESIGN_CONSOLE_BASE}/workspaces/{urllib.parse.quote(workspace_id, safe='')}/billing/preflight",
+        secret,
+    )
+    if pf_err:
+        return None, pf_err
+    body = pf_data if isinstance(pf_data, dict) else {}
+    plan = body.get("codingPlan") if isinstance(body.get("codingPlan"), dict) else {}
+    rows = plan.get("windows") if isinstance(plan.get("windows"), list) else []
+    parsed: list[tuple[int, dict]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            duration = int(row.get("durationSeconds") or 0)
+            used = float(row.get("usedCredits"))
+            limit = float(row.get("limitCredits"))
+            remaining = float(row.get("remainingCredits"))
+        except (TypeError, ValueError):
+            continue
+        if duration <= 0 or limit <= 0:
+            continue
+        wid = _od_window_id(duration)
+        parsed.append((duration, {
+            "id": wid,
+            "label": _od_window_label(wid, duration),
+            "percent": _percent_of(used, limit),
+            "status": "rate-limited" if remaining <= 0 else "ok",
+            "resetsAt": row.get("resetsAt") or None,
+        }))
+    if not parsed:
+        if plan.get("eligible") is False:
+            return None, {"kind": "no_plan", "message": "no Design Plan on this account"}
+        return None, {"kind": "malformed", "message": "missing codingPlan windows"}
+    parsed.sort(key=lambda pair: pair[0])
+    return {"windows": [window for _, window in parsed]}, None
+
+
+# 设备码登录（内存状态机，仅本进程；每 profile 各自登一次）
+_LOGIN_LOCK = threading.Lock()
+_LOGIN: dict[str, Any] = {}
+_LOGIN_LAST_CREATE = 0.0
+LOGIN_CREATE_GAP_SECONDS = 5.0
+DEVICE_POLL_FALLBACK_SECONDS = 5.0
+LOGIN_WAIT_MAX_SECONDS = 600.0
+
+
+def _plugin_version() -> str:
+    try:
+        text = (Path(__file__).resolve().parent.parent / "plugin.yaml").read_text(encoding="utf-8")
+        match = re.search(r"^version:\s*([^\s#]+)", text, re.M)
+        if match:
+            return match.group(1).strip().strip('"').strip("'")
+    except Exception:
+        pass
+    return "0.0.0"
+
+
+def _epoch_to_iso(value: Any) -> Optional[str]:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number <= 0:
+        return None
+    return datetime.fromtimestamp(number, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _login_public(state: dict, status: str = "pending") -> dict:
+    """对外白名单字段：绝不包含 deviceSecret / controlKey。"""
+    return {
+        "ok": True,
+        "status": status,
+        "userCode": state.get("userCode"),
+        "activationUrl": state.get("activationUrl"),
+        "expiresAt": _epoch_to_iso(state.get("expiresAt")),
+        "intervalSeconds": state.get("interval"),
+    }
+
+
+def _opendesign_has_key() -> bool:
+    spec = PROVIDERS.get("opendesign")
+    return bool(spec and (_env_entry_for(spec) or {}).get("secret"))
+
+
+def _store_control_key(key: str) -> bool:
+    """controlKey 写入 $HERMES_HOME/.env 的 OPENDESIGN_CONTROL_KEY（公开 API；写后读回校验）。"""
+    from hermes_cli.config import env_write_refusal, save_env_value  # 公开插件面（module 级白名单）
+
+    if env_write_refusal(OPENDESIGN_CONTROL_KEY_ENV, "set"):
+        return False
+    save_env_value(OPENDESIGN_CONTROL_KEY_ENV, key, env_path=_hermes_home() / ".env")
+    if (_env_file_value(OPENDESIGN_CONTROL_KEY_ENV) or "") != key:   # 被拒时 save 静默 no-op，必须读回
+        return False
+    CACHE.pop("opendesign", None)
+    return True
+
+
 @dataclass(frozen=True)
 class ProviderSpec:
     id: str
@@ -469,6 +634,8 @@ class ProviderSpec:
     fetch: Callable[[str], tuple[Optional[dict], Optional[dict]]]
     pool_fallback_match: Optional[str] = None
     model_providers: tuple[str, ...] = ()
+    no_key_kind: str = "no_key"      # 缺凭据时的 error.kind（opendesign → login_required）
+    prefer_dotenv: bool = False      # True：先读 $HH/.env 再 os.environ（防陈旧 env 遮新值）
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
@@ -495,6 +662,13 @@ PROVIDERS: dict[str, ProviderSpec] = {
         pool_provider="commandcode",
         fetch=_fetch_commandcode_windows,
         model_providers=("commandcode", "command-code", "command_code", "commandcode-goat"),
+    ),
+    "opendesign": ProviderSpec(
+        id="opendesign", display="OpenDesign", short="OD", kind="windows",
+        key_envs=("OPENDESIGN_CONTROL_KEY", "VELA_CONTROL_KEY"),
+        pool_provider=None, fetch=_fetch_opendesign_windows,
+        model_providers=("opendesign",),
+        no_key_kind="login_required", prefer_dotenv=True,
     ),
 }
 DEFAULT_PROVIDER = "opencode-go"
@@ -527,7 +701,7 @@ def _build_payload(spec: ProviderSpec) -> dict:
         return {
             "ok": False,
             "provider": _provider_block(spec),
-            "error": {"kind": "no_key", "message": "credential pool empty and no env key"},
+            "error": {"kind": spec.no_key_kind, "message": "credential pool empty and no env key"},
             "poolSize": pool_size,
         }
     candidates = [active] + [entry for entry in entries if entry is not active]
@@ -740,4 +914,113 @@ async def usage(force: bool = False, provider: str = DEFAULT_PROVIDER) -> dict:
         return payload
     except Exception as exc:  # 兜底：绝不让 500 冒泡到前端
         log.warning("opencode-go-usage: internal error: %s", type(exc).__name__)
+        return {"ok": False, "error": {"kind": "internal", "message": type(exc).__name__}}
+
+
+@router.post("/opendesign/login/start")
+async def opendesign_login_start() -> dict:
+    """起一次设备码授权（在途一律复用；无在途 5s 内冷却；不自动重试上游）。"""
+    global _LOGIN_LAST_CREATE
+    try:
+        with _LOGIN_LOCK:
+            now = time.time()
+            if _LOGIN and now < float(_LOGIN.get("expiresAt") or 0):
+                return _login_public(_LOGIN)
+            if now - _LOGIN_LAST_CREATE < LOGIN_CREATE_GAP_SECONDS:
+                return {"ok": False, "error": {"kind": "rate_limited", "message": "wait a few seconds before retrying"}}
+            started, error = _post_json(
+                f"{OPENDESIGN_CONSOLE_BASE}/cli/device-authorizations",
+                {
+                    "cliVersion": f"hermes-agent-plugin/{_plugin_version()}",
+                    "host": socket.gethostname() or "hermes",
+                    "profile": "prod",
+                },
+                PLUGIN_USER_AGENT,
+            )
+            if error:
+                return {
+                    "ok": False,
+                    "error": {"kind": str(error.get("kind") or "error"), "message": str(error.get("message") or "")},
+                }
+            if not isinstance(started, dict):
+                _LOGIN.clear()
+                return {"ok": False, "error": {"kind": "malformed", "message": "unexpected response shape"}}
+            device_id = started.get("deviceId")
+            device_secret = started.get("deviceSecret")
+            if not (isinstance(device_id, str) and device_id.strip()
+                    and isinstance(device_secret, str) and device_secret.strip()):
+                _LOGIN.clear()
+                return {"ok": False, "error": {"kind": "malformed", "message": "missing deviceId/deviceSecret"}}
+            interval = _num(started.get("pollIntervalSeconds"))
+            _LOGIN.clear()
+            _LOGIN.update({
+                "deviceId": device_id.strip(),
+                "deviceSecret": device_secret.strip(),
+                "userCode": str(started.get("userCode") or ""),
+                "activationUrl": str(started.get("activationUrl") or ""),
+                "expiresAt": _parse_ts(started.get("expiresAt")) or (now + LOGIN_WAIT_MAX_SECONDS),
+                "interval": interval if interval > 0 else DEVICE_POLL_FALLBACK_SECONDS,
+                "startedAt": now,
+                "lastPollAt": 0.0,
+            })
+            _LOGIN_LAST_CREATE = now
+            log.info("opencode-go-usage: login start ok (interval=%ss)", _LOGIN["interval"])
+            return _login_public(_LOGIN)
+    except Exception as exc:
+        log.warning("opencode-go-usage: login start error: %s", type(exc).__name__)
+        return {"ok": False, "error": {"kind": "internal", "message": type(exc).__name__}}
+
+
+@router.get("/opendesign/login/status")
+async def opendesign_login_status(force: bool = False) -> dict:
+    """推进设备码登录：按上游 pollInterval 节流轮询 token 端点；批准后落盘 controlKey。"""
+    try:
+        with _LOGIN_LOCK:
+            if not _LOGIN:
+                return {"ok": True, "status": "signed_in" if _opendesign_has_key() else "idle"}
+            now = time.time()
+            if now >= float(_LOGIN.get("expiresAt") or 0):
+                _LOGIN.clear()
+                log.info("opencode-go-usage: login expired")
+                return {"ok": True, "status": "expired"}
+            interval = float(_LOGIN.get("interval") or DEVICE_POLL_FALLBACK_SECONDS)
+            if not force and (now - float(_LOGIN.get("lastPollAt") or 0)) < interval:
+                return _login_public(_LOGIN)
+            _LOGIN["lastPollAt"] = now
+            body, error = _post_json(
+                f"{OPENDESIGN_CONSOLE_BASE}/cli/device-authorizations/"
+                f"{urllib.parse.quote(str(_LOGIN.get('deviceId') or ''), safe='')}/token",
+                {"deviceSecret": str(_LOGIN.get("deviceSecret") or "")},
+                PLUGIN_USER_AGENT,
+            )
+            if error:
+                kind = str(error.get("kind") or "")
+                if kind in ("unauthorized", "entitlement") or kind.startswith("http_4"):
+                    _LOGIN.clear()
+                    log.info("opencode-go-usage: login denied (%s)", kind)
+                    return {"ok": True, "status": "denied"}
+                return _login_public(_LOGIN)  # 5xx/网络错：用户可能已批准，保持 pending 继续等
+            if not isinstance(body, dict):
+                return _login_public(_LOGIN)
+            control_key = body.get("controlKey")
+            if isinstance(control_key, str) and control_key.strip():
+                if not _store_control_key(control_key.strip()):
+                    log.warning("opencode-go-usage: login controlKey store failed (env write refused)")
+                    return {"ok": False, "error": {"kind": "internal", "message": "env write refused"}}
+                user = body.get("user") if isinstance(body.get("user"), dict) else {}
+                email = user.get("email")
+                _LOGIN.clear()
+                log.info("opencode-go-usage: login signed_in")
+                result: dict[str, Any] = {"ok": True, "status": "signed_in"}
+                if isinstance(email, str) and email.strip():
+                    result["email"] = email.strip()
+                return result
+            status_text = str(body.get("status") or "").strip().lower()
+            if status_text in ("expired", "canceled", "cancelled", "denied", "rejected"):
+                _LOGIN.clear()
+                log.info("opencode-go-usage: login denied (status=%s)", status_text)
+                return {"ok": True, "status": "denied"}
+            return _login_public(_LOGIN)
+    except Exception as exc:
+        log.warning("opencode-go-usage: login status error: %s", type(exc).__name__)
         return {"ok": False, "error": {"kind": "internal", "message": type(exc).__name__}}

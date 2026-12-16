@@ -1,6 +1,6 @@
 # opencode-go-usage
 
-Hermes Agent 插件：OpenCode Go / Command Code GOAT 套餐用量桌面状态栏
+Hermes Agent 插件：OpenCode Go / Command Code GOAT / OpenDesign 套餐用量桌面状态栏
 
 ## 安装
 
@@ -20,4 +20,4 @@ hermes plugins install linkaixiang4883/opencode-go-usage --enable
 
 ## 版本
 
-当前 `1.3.3`。无插件状态文件（用量只走后端内存缓存）；不写插件目录。
+当前 `1.4.0`。无插件状态文件（用量只走后端内存缓存）；不写插件目录。OpenDesign controlKey 在用户完成设备码登录后由后端经公开 API `hermes_cli.config.save_env_value` 写入 `$HERMES_HOME/.env` 的 `OPENDESIGN_CONTROL_KEY` 一行（唯一落盘副作用，不写插件目录）。

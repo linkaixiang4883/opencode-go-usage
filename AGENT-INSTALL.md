@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 包版本 | `1.3.3`（文件校验和以附录 A 为准） |
+| 包版本 | `1.4.0`（文件校验和以附录 A 为准） |
 | 安装源 | 本文件所在的目录 = 插件树本身，同时是**独立 Git 仓库的根**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
 | 安装目标 | `<HERMES_HOME>/plugins/opencode-go-usage/` |
 | 派生目标（App 自动写，**不要手改**） | `<HERMES_HOME>/desktop-plugins/opencode-go-usage/` |
@@ -26,21 +26,24 @@
 ## 1. 它是什么 / 它不做什么
 
 **是什么**：Hermes 桌面端的状态栏芯片插件，显示你当前所在**编码套餐**的用量百分比
-（滚动 5h / 周 / 月三个窗口；Command Code 的月窗可能缺失，见下），点击展开详情面板。支持两家：**OpenCode Go**（芯片前缀 `Go`，
-端点 `/zen/go/v1/usage`）与 **Command Code GOAT / Pro / Max**（芯片前缀 `GOAT`，
-端点 `/alpha/billing/credits` + `/alpha/billing/subscriptions`）。它是一个"统一包"——三半合一：
+（滚动 5h / 周 / 月三个窗口；Command Code 的月窗可能缺失，见下），点击展开详情面板。支持三家：**OpenCode Go**（芯片前缀 `Go`，
+端点 `/zen/go/v1/usage`）、**Command Code GOAT / Pro / Max**（芯片前缀 `GOAT`，
+端点 `/alpha/billing/credits` + `/alpha/billing/subscriptions`）与 **OpenDesign**（芯片前缀 `OD`，
+控制面 `https://amr-api.open-design.ai/api/v1` 的 `workspaces/current` + `workspaces/{id}/billing/preflight`；
+未登录时芯片显示「需登录」，面板点「登录 OpenDesign」走设备码登录，controlKey 写入 `$HH/.env` 的
+`OPENDESIGN_CONTROL_KEY`）。它是一个"统一包"——三半合一：
 
 | 半边 | 文件 | 作用 | 生效条件 |
 |---|---|---|---|
 | agent 半 | `__init__.py` | 空 `register()` 占位，让插件在 CLI/仪表盘里是一个完整可管理的插件 | 无需重启 |
-| 后端半 | `dashboard/plugin_api.py` | FastAPI 路由 `/api/plugins/opencode-go-usage/{usage,gate}`，读凭证池 → 套餐注册表（`opencode-go` / `commandcode-goat`）选端点 → 归一化 | 该插件进 `plugins.enabled` **且** 承载它的后端进程重启 |
+| 后端半 | `dashboard/plugin_api.py` | FastAPI 路由 `/api/plugins/opencode-go-usage/{usage,gate}` 与 OpenDesign 设备码登录 `POST /opendesign/login/start`、`GET /opendesign/login/status`；读凭证池 → 套餐注册表（`opencode-go` / `commandcode-goat` / `opendesign`）选端点 → 归一化 | 该插件进 `plugins.enabled` **且** 承载它的后端进程重启 |
 | 桌面半 | `desktop/plugin.js` | 仅状态栏芯片 + 弹层（ESM，无构建；没有 rail 页面） | App 把它复制到 `desktop-plugins/` 后热加载 |
 
 **它不做什么**（明确边界，别多做也别担心）：
 
 - 不消耗套餐配额：只调只读的用量元数据端点，不触发任何计费请求。
-- 不发遥测、不上报、不写第三方；唯一的对外网络是上面两家官方端点（按当前套餐二选一）。
-- 不打印、不落盘、不返回你的 API key（key 只在插件进程内存与请求头里出现）。
+- 不发遥测、不上报、不写第三方；唯一的对外网络是上面三家的官方端点（按当前套餐选一）。
+- 不打印、不返回你的 API key（key 只在插件进程内存与请求头里出现）。唯一落盘：OpenDesign 设备码登录获批后把 `controlKey` 以 `OPENDESIGN_CONTROL_KEY` 一行写进 `$HH/.env`（不写插件目录、不回显）。
 - **不修改 Hermes 源码**：只新增 `plugins/` 下自己的目录，加一条 `plugins.enabled`。
 
 ---
@@ -116,7 +119,7 @@ hermes plugins install "file://<仓库根目录绝对路径>" --enable
 ```
 <HERMES_HOME>/plugins/opencode-go-usage/
 ├── AGENT-INSTALL.md             # 本说明书（随插件走；不参与附录 A 校验）
-├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.3.2, kind=standalone
+├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.4.0, kind=standalone
 ├── __init__.py                  # agent 半（空 register）
 ├── dashboard/
 │   ├── manifest.json            # tab.hidden=true + api=plugin_api.py
@@ -164,7 +167,7 @@ hermes plugins enable opencode-go-usage
 核对：
 
 ```bash
-hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.3.2
+hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.4.0
 hermes plugins doctor opencode-go-usage              # 期望 "OK: runtime discovery, manifest parsing, import, and registration passed"
 ```
 
@@ -192,6 +195,7 @@ App 已经开着、只是不想重开时的替代路径（能救活桌面半，�
 
 - `opencode-go` / `opencode_go` / `opencode-go-sub` → 显示 `Go` 芯片
 - `commandcode` / `command-code` / `command_code` / `commandcode-goat` → 显示 `GOAT` 芯片
+- `opendesign` → 显示 `OD` 芯片（未登录显示「需登录」，面板给登录按钮）
 - 其他（含 `opencode-zen`）→ 芯片隐藏，这是设计。
 
 判定顺序（`plugin_api.py` 的 `/gate`）：① 模型串前缀**且**该前缀在注册表里 → ② 会话在
@@ -206,7 +210,7 @@ App 已经开着、只是不想重开时的替代路径（能救活桌面半，�
 hermes config get model.provider      # 打印当前默认 provider（点号键受支持）；也可直接问用户或看 config.yaml 的 model 段
 ```
 
-若用户的 provider 名**不在上面两行里**（比如自定义了别的名字），改一行即可——编辑
+若用户的 provider 名**不在上面几行里**（比如自定义了别的名字），改一行即可——编辑
 `$HH/plugins/opencode-go-usage/dashboard/plugin_api.py`，在对应 `ProviderSpec(...).model_providers`
 里加上那个名字，然后重启 App。**只加名字，别改别的**。
 
@@ -288,7 +292,7 @@ hermes plugins doctor opencode-go-usage
 期望（逐字）：
 
 ```
-  manifest: opencode-go-usage 1.3.2 (standalone)
+  manifest: opencode-go-usage 1.4.0 (standalone)
   OK: runtime discovery, manifest parsing, import, and registration passed
 ```
 
@@ -316,6 +320,7 @@ test -f "$(dirname "$(hermes config path)")/desktop-plugins/opencode-go-usage/pl
    （GOAT 的月窗口重置时间 = 账单周期末）；
 5. 再把模型切到 Zen 或别家 → 芯片**消失**（门控生效，属正常）；
 6. 面板底部「更新于 hh:mm」的时间戳应在刷新后变化。
+7. 用 `opendesign` 模型时状态栏出现 `OD` 芯片；未登录显示 `需登录`，点芯片 → 面板「登录 OpenDesign」→ 浏览器批准 → 面板自动显示 5h/7d 窗口；`grep -c '^OPENDESIGN_CONTROL_KEY=' "$HH/.env"` 应为 1（不要回显值）。
 
 上面都对 = 验收通过。任何一条不对 → 查 §7。
 
@@ -337,6 +342,12 @@ test -f "$(dirname "$(hermes config path)")/desktop-plugins/opencode-go-usage/pl
 | App 报 "Plugin opencode-go-usage failed to load" | 桌面半文件损坏/被手改 | 从本目录重拷 `desktop/plugin.js`，再 Reload desktop plugins |
 | Go 一直 403，但订阅看起来是好的 | Go 订阅按【工作区 + 登录账号】绑定；且**入口不同看到的订阅不同** | 让用户从 **Zen 入口**（`opencode.ai/zen` → 登录）进控制台查看/管理自己的 Go 订阅——从 Go 入口进的旧 Console 可能看不到旧订阅 |
 | 三个百分比与官网差 1 | 端点 floor vs 网页 round | 正常，别修 |
+| 芯片显示「需登录」 | `.env` 无 `OPENDESIGN_CONTROL_KEY` 或控制面 401 | 点芯片 →「登录 OpenDesign」走设备码登录；核对 `grep -c '^OPENDESIGN_CONTROL_KEY=' "$HH/.env"` 应为 1（不回显值） |
+| 面板写无权限 / 无套餐（403 / no_plan） | 该账号没有查看额度的权限或没有 Design Plan | 让用户确认账号权限/套餐；这不是登录失效，不显示登录按钮 |
+| 面板写登录码过期 / 被拒 | 设备码超时或用户取消了审批 | 重新点「登录 OpenDesign」再批准一次 |
+| 面板写上游暂时不可用（`upstream`） | 控制面 5xx | 稍后重试（/usage 有 60s 缓存，刷新按钮可强制重取） |
+| 激活页打开后长时间空白 | 上游/网络慢（SPA 资源或接口未及时返回），**不是浏览器特定** | 等几秒后刷新/重开页；或换浏览器/无痕窗口重试；面板保持打开，批准后会自动刷新 |
+| 批准了但面板没立刻变窗口条 | 面板被切走窗口卸载（轮询停）或旧版 hydrate 只认 pending | 重开面板即可（新版 hydrate 遇 `signed_in` 会立刻刷新）；核对 `grep -c '^OPENDESIGN_CONTROL_KEY=' "$HH/.env"` 应为 1 |
 
 **排查用的只读探针**（按顺序跑，谁先不对就查那一层）：
 
@@ -395,18 +406,18 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `plugin.yaml` | 907 | `90eddbbc12ce3df603c98a05e47700f009c4dead3f6e98db87d0cc7fe5752354` |
+| `plugin.yaml` | 1017 | `70b5f3c60c4a7f71b7fcc3be04e56fa134ceaa8571705481713bd220e97e34f3` |
 | `__init__.py` | 718 | `e80ecf90e5f83917ff4151017a4dfa3634b361afa62860dbf8765f782a8a0258` |
-| `dashboard/manifest.json` | 406 | `dc5363c699af0fe7d25fcd5756c6b14e93cb898282756e51f090080e0c7c71ff` |
-| `dashboard/plugin_api.py` | 30530 | `db1104c8e984a2fafe35f8b11b55317b6c5ae09efe48d3e9b1eff23f6ad0391a` |
+| `dashboard/manifest.json` | 540 | `d525758e621a6a987c1cc63a59d052c5aec095f6c6be1f89ad388ef5d8fd329d` |
+| `dashboard/plugin_api.py` | 43737 | `32ca9f5a14fc2823f1da74c4e4f3b6f0de52886fd98f4b58ada013fa70e8c4ba` |
 | `dashboard/dist/index.js` | 304 | `45685cfc0675ce36620d347ba1a9026a8dd691fdcb52087c5f7671a76fa5a6a6` |
-| `desktop/plugin.js` | 20117 | `759c6ecce36fe8b1ba46c69d76f300e65dbff62efab6d33cb929df5ab66d058a` |
-| `tests/test_plugin_api.py` | 21731 | `ae6dc8f046de5fbaaaa0e088cc637ac7254159975644543260a4e7ad8b40f427` |
-| `tests/desktop_smoke.mjs` | 4997 | `5b791b5a5331b7bab5393e76126df94ccd678711bb952314f7de0cb08fb55912` |
-| `README.md` | 791 | `4ada3ecfcf6cce40ab8528c3c4960ac81ef053349649400481ed616ffab496b4` |
+| `desktop/plugin.js` | 29227 | `370b65820ba980e15ed26c918a2c84c0c987944e9b55e33f9a794e929e20b857` |
+| `tests/test_plugin_api.py` | 34607 | `89a71e6c4e321e7de7e2d946cd1c141287467d3130cc514d0d01149901b4a31c` |
+| `tests/desktop_smoke.mjs` | 17489 | `01893cea69eb00411be5aa20d8594baecae8223595b00f0a4631171e808b403b` |
+| `README.md` | 1030 | `4360db04a5aa129481b162ca68141db8e1ad0e7b01776c372f0b0184e116a74d` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
-| `AGENTS.md` | 3546 | `e4849d53134cbed74f2d3a5c9eb0da18ffac5c561de74e014df82f7b6efaed6d` |
+| `AGENTS.md` | 6010 | `d22ba8559cca940076e17225daf0e943b74d7b823d6081028bad546a23f126e1` |
 
 自查（可选）：
 
@@ -422,6 +433,11 @@ cd "$HH/plugins/opencode-go-usage" && find . -type f -not -name 'AGENT-INSTALL.m
 (rolling 5h / weekly / monthly), gated to the plan's own models, read-only over official
 key-based endpoints: `GET https://opencode.ai/zen/go/v1/usage` (OpenCode Go) or
 `GET https://api.commandcode.ai/alpha/billing/credits` + `…/subscriptions` (Command Code GOAT).
+It also supports **OpenDesign** (`OD` chip): usage comes from the `amr-api.open-design.ai`
+control plane (`workspaces/current` + `billing/preflight`) and needs an account-level controlKey,
+obtained through the panel's device-code sign-in (`POST /opendesign/login/start` +
+`GET /opendesign/login/status`), which writes one `OPENDESIGN_CONTROL_KEY=` line into `$HH/.env`;
+until then the chip shows "需登录" / "Sign in" and the panel offers a sign-in button.
 
 Install (agent-executed):
 

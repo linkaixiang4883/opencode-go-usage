@@ -408,6 +408,249 @@ check("⑨ 成环不挂（回 None）", _r_loop is None, str(_r_loop))
 check("⑨ 空 id → None", m._session_provider("") is None)
 m._hermes_home = _orig_home
 
+print("\n== ⑪ OpenDesign 取数（合成响应） ==")
+OD_WS = {"activeWorkspaceId": "ws_test_1"}
+OD_PF = {"codingPlan": {"eligible": True, "tier": "go", "windows": [
+    {"durationSeconds": 18000, "usedCredits": "2500", "limitCredits": "10000",
+     "remainingCredits": "7500", "resetsAt": "2026-12-16T20:00:00Z"},
+    {"durationSeconds": 604800, "usedCredits": "5000", "limitCredits": "10000",
+     "remainingCredits": "0", "resetsAt": "2026-12-20T00:00:00Z"}]}}
+
+
+def fake_od(url, secret, ua):
+    if url.endswith("/workspaces/current"):
+        return OD_WS, None
+    if url.endswith("/billing/preflight"):
+        return OD_PF, None
+    return None, {"kind": "http_404", "message": url}
+
+
+orig_od_http = m._http_json
+m._http_json = fake_od
+frag, err = m._fetch_opendesign_windows("vela_ctrl_test")
+wins_od = (frag or {}).get("windows") or []
+by_od = {w["id"]: w for w in wins_od}
+check("⑪ 两窗口 id rolling/weekly", [w["id"] for w in wins_od] == ["rolling", "weekly"], str([w["id"] for w in wins_od]))
+check("⑪ 百分比 25 / 50（向下取整，credits 为字符串）",
+      [by_od.get(k, {}).get("percent") for k in ("rolling", "weekly")] == [25, 50], str(by_od))
+check("⑪ 用尽窗口 → rate-limited",
+      by_od.get("weekly", {}).get("status") == "rate-limited" and by_od.get("rolling", {}).get("status") == "ok")
+check("⑪ resetsAt 原样传出（ISO）", by_od.get("rolling", {}).get("resetsAt") == "2026-12-16T20:00:00Z")
+
+m._http_json = lambda url, secret, ua: (
+    ({"codingPlan": {"eligible": False}}, None) if url.endswith("/preflight") else (OD_WS, None))
+_, err_p = m._fetch_opendesign_windows("vela_ctrl_test")
+check("⑪ eligible=false → no_plan", err_p is not None and err_p["kind"] == "no_plan", str(err_p))
+
+m._http_json = lambda url, secret, ua: (
+    ({"codingPlan": {"eligible": True, "windows": []}}, None) if url.endswith("/preflight") else (OD_WS, None))
+_, err_e = m._fetch_opendesign_windows("vela_ctrl_test")
+check("⑪ windows 为空 → malformed", err_e is not None and err_e["kind"] == "malformed", str(err_e))
+
+m._http_json = lambda url, secret, ua: (
+    ({"codingPlan": {"eligible": True, "windows": [
+        {"durationSeconds": 18000, "limitCredits": "10000", "remainingCredits": "0"},
+        {"durationSeconds": 604800, "usedCredits": "1", "limitCredits": "100", "remainingCredits": "99"}]}}, None)
+    if url.endswith("/preflight") else (OD_WS, None))
+frag_b, err_b = m._fetch_opendesign_windows("vela_ctrl_test")
+wins_b = (frag_b or {}).get("windows") or []
+check("⑪ 缺 usedCredits 的行跳过仍返回可用行",
+      err_b is None and len(wins_b) == 1 and wins_b[0]["id"] == "weekly", str(wins_b))
+
+m._http_json = lambda url, secret, ua: (
+    (OD_PF, None) if url.endswith("/preflight") else ({}, None))
+_, err_w = m._fetch_opendesign_windows("vela_ctrl_test")
+check("⑪ workspaces/current 无 id → no_workspace", err_w is not None and err_w["kind"] == "no_workspace", str(err_w))
+
+print("\n== ⑫ OpenDesign 控制面错误映射 ==")
+
+
+def _od_err_fake(kind):
+    return lambda url, secret, ua: (None, {"kind": kind, "message": "HTTP err"})
+
+
+m._http_json = _od_err_fake("unauthorized")
+_, e = m._fetch_opendesign_windows("vela_ctrl_test")
+check("⑫ 401 → login_required", e is not None and e["kind"] == "login_required", str(e))
+m._http_json = _od_err_fake("entitlement")
+_, e = m._fetch_opendesign_windows("vela_ctrl_test")
+check("⑫ 403 → forbidden", e is not None and e["kind"] == "forbidden", str(e))
+m._http_json = _od_err_fake("http_404")
+_, e = m._fetch_opendesign_windows("vela_ctrl_test")
+check("⑫ 404 → workspace_missing", e is not None and e["kind"] == "workspace_missing", str(e))
+m._http_json = _od_err_fake("http_503")
+_, e = m._fetch_opendesign_windows("vela_ctrl_test")
+check("⑫ 5xx → upstream", e is not None and e["kind"] == "upstream", str(e))
+m._http_json = orig_od_http
+
+print("\n== ⑩ opendesign 注册与门控 ==")
+spec_od = m.PROVIDERS.get("opendesign")
+check("⑩ 注册表含 opendesign（windows/OD/无池/no_key_kind=login_required）",
+      spec_od is not None and spec_od.kind == "windows" and spec_od.short == "OD"
+      and spec_od.pool_provider is None and "opendesign" in spec_od.model_providers
+      and {"OPENDESIGN_CONTROL_KEY", "VELA_CONTROL_KEY"} <= set(spec_od.key_envs)
+      and spec_od.no_key_kind == "login_required", str(spec_od))
+go1 = client.get("/gate?model=opendesign/deepseek-v4.1-flash").json()
+check("⑩ gate 前缀 opendesign → matched",
+      go1["matched"] is True and go1["provider"] == "opendesign" and go1["resolvedFrom"] == "prefix", str(go1))
+o_sess, o_conf = m._session_provider, m._config_provider
+m._session_provider = lambda sid: "opendesign" if sid else None
+m._config_provider = lambda: "ollama-local"
+go2 = client.get("/gate?model=deepseek-v4.1-flash&session=abc123").json()
+check("⑩ gate 会话 provider=opendesign → matched（裸模型名）",
+      go2["matched"] is True and go2["provider"] == "opendesign" and go2["resolvedFrom"] == "session", str(go2))
+m._session_provider, m._config_provider = o_sess, o_conf
+
+o_pool, o_env = m._pool_entries, m._env_entry_for
+m._pool_entries = lambda auth, spec: []
+m._env_entry_for = lambda spec: None
+m.CACHE.clear()
+go3 = client.get("/usage?provider=opendesign&force=1").json()
+check("⑩ 无 controlKey → ok=false, kind=login_required",
+      go3.get("ok") is False and go3["error"]["kind"] == "login_required", str(go3.get("error")))
+m._pool_entries, m._env_entry_for = o_pool, o_env
+m.CACHE.clear()
+
+print("\n== ⑮ prefer_dotenv ==")
+import tempfile as _tf15
+_tmp15 = Path(_tf15.mkdtemp(prefix="ocgo-dotenv-"))
+(_tmp15 / ".env").write_text("OPENDESIGN_CONTROL_KEY=from-dotenv\nOPENCODE_GO_API_KEY=from-dotenv\n", encoding="utf-8")
+m._hermes_home = lambda: _tmp15
+os.environ["OPENDESIGN_CONTROL_KEY"] = "from-env"
+os.environ["OPENCODE_GO_API_KEY"] = "from-env"
+_spec15 = m.PROVIDERS.get("opendesign")
+e_od = m._env_entry_for(_spec15) if _spec15 else None
+e_go = m._env_entry_for(m.PROVIDERS["opencode-go"])
+check("⑮ .env 新值优先于 os.environ 旧值（opendesign）", (e_od or {}).get("secret") == "from-dotenv", str(e_od))
+check("⑮ opencode-go 仍 os.environ 优先（不回归）", (e_go or {}).get("secret") == "from-env", str(e_go))
+os.environ.pop("OPENDESIGN_CONTROL_KEY", None); os.environ.pop("OPENCODE_GO_API_KEY", None)
+m._hermes_home = _orig_home
+
+print("\n== ⑬ 设备码登录 start ==")
+import time as _time13
+_START_CALLS = []
+def fake_od_start(url, payload, ua):
+    _START_CALLS.append((url, payload))
+    return {"deviceId": "dev_1", "deviceSecret": "sec_test_1", "userCode": "ABCD12",
+            "activationUrl": "https://open-design.ai/activate?code=ABCD12",
+            "expiresAt": "2099-01-01T00:00:00Z", "pollIntervalSeconds": 1}, None
+orig_post = getattr(m, "_post_json", None)
+m._post_json = fake_od_start
+def _reset_login():
+    m._LOGIN.clear(); m._LOGIN_LAST_CREATE = 0.0
+_reset_login()
+rs1 = client.post("/opendesign/login/start").json()
+check("⑬ start 返回 userCode/activationUrl/expiresAt(ISO)/intervalSeconds",
+      rs1.get("ok") is True and rs1.get("userCode") == "ABCD12"
+      and str(rs1.get("activationUrl", "")).startswith("https://")
+      and str(rs1.get("expiresAt", "")).endswith("Z") and "T" in str(rs1.get("expiresAt", ""))
+      and rs1.get("intervalSeconds") == 1.0, str(rs1))
+check("⑬ 响应里不含 deviceSecret", "sec_test_1" not in json.dumps(rs1))
+rs2 = client.post("/opendesign/login/start").json()
+check("⑬ 有在途尝试时重复 start 复用同一次上游授权（不增加上游 POST 计数）",
+      len(_START_CALLS) == 1 and rs2.get("userCode") == "ABCD12")
+
+
+def fake_od_bad(url, payload, ua):
+    return {"deviceId": ""}, None
+
+
+m._post_json = fake_od_bad
+_reset_login()
+rs3 = client.post("/opendesign/login/start").json()
+check("⑬ 上游结构异常 → ok=false, kind=malformed",
+      rs3.get("ok") is False and rs3.get("error", {}).get("kind") == "malformed" and m._LOGIN == {}, str(rs3))
+m._post_json = fake_od_start
+m._LOGIN.clear(); m._LOGIN_LAST_CREATE = _time13.time()   # 无在途 + 5s 内刚建过
+rs4 = client.post("/opendesign/login/start").json()
+check("⑬ 冷却期（<5s、无在途尝试）→ rate_limited",
+      rs4.get("ok") is False and rs4.get("error", {}).get("kind") == "rate_limited", str(rs4))
+m._LOGIN.clear(); m._LOGIN_LAST_CREATE = 0.0
+m._post_json = orig_post
+
+print("\n== ⑭ 登录状态轮询与落盘 ==")
+import tempfile as _tf14
+_tmp14 = Path(_tf14.mkdtemp(prefix="ocgo-login-"))
+_home14 = m._hermes_home
+m._hermes_home = lambda: _tmp14
+_TOKEN_CALLS = []
+_TOKEN_QUEUE = []
+
+
+def fake_od_router(url, payload, ua):
+    if url.endswith("/cli/device-authorizations"):
+        return {"deviceId": "dev_2", "deviceSecret": "sec_test_2", "userCode": "WXYZ34",
+                "activationUrl": "https://open-design.ai/activate?code=WXYZ34",
+                "expiresAt": "2099-01-01T00:00:00Z", "pollIntervalSeconds": 1}, None
+    _TOKEN_CALLS.append(url)
+    return _TOKEN_QUEUE.pop(0), None
+
+
+m._post_json = fake_od_router
+
+# (1) pending + 节流：interval=1s 内连续两次 status 只打一次 token 端点
+_reset_login(); _TOKEN_CALLS.clear(); _TOKEN_QUEUE[:] = [{"status": "pending"}]
+client.post("/opendesign/login/start")
+s1 = client.get("/opendesign/login/status").json()
+s2 = client.get("/opendesign/login/status").json()
+check("⑭ pending：status=pending 且按 interval 节流（两次调用只打一次 token 端点）",
+      s1.get("status") == "pending" and s2.get("status") == "pending" and len(_TOKEN_CALLS) == 1,
+      f"s1={s1.get('status')} calls={len(_TOKEN_CALLS)}")
+# (2) 超过 expiresAt → expired 且清空在途
+_reset_login(); _TOKEN_CALLS.clear(); _TOKEN_QUEUE[:] = []
+client.post("/opendesign/login/start")
+m._LOGIN["expiresAt"] = _time13.time() - 1
+s3 = client.get("/opendesign/login/status").json()
+check("⑭ 超过 expiresAt → status=expired",
+      s3.get("status") == "expired" and m._LOGIN == {}, str(s3.get("status")))
+# (3) denied → 清空；再调 → idle（此时 .env 无 key）
+_reset_login(); _TOKEN_CALLS.clear(); _TOKEN_QUEUE[:] = [{"status": "denied"}]
+client.post("/opendesign/login/start")
+s4 = client.get("/opendesign/login/status?force=1").json()
+s5 = client.get("/opendesign/login/status").json()
+check("⑭ denied 响应 → 清空在途尝试（再调 status=idle）",
+      s4.get("status") == "denied" and s5.get("status") == "idle", f"{s4.get('status')} -> {s5.get('status')}")
+
+# (4) .env 写入被拒（save_env_value 静默 no-op）→ internal，且不清在途
+# editable 安装只映射各包目录，repo 根下的 hermes_yaml 需手动加入 sys.path（真实 Hermes 进程由 bootstrap 注入 repo 根）
+import hermes_cli as _hermes_cli_pkg
+_cli_root = str(Path(_hermes_cli_pkg.__file__).resolve().parent.parent)
+if _cli_root not in sys.path:
+    sys.path.insert(0, _cli_root)
+import hermes_cli.config as _hc_cfg
+_orig_save = _hc_cfg.save_env_value
+_hc_cfg.save_env_value = lambda *a, **k: None
+_reset_login(); _TOKEN_CALLS.clear(); _TOKEN_QUEUE[:] = [{"controlKey": "vela_ctrl_refused"}]
+client.post("/opendesign/login/start")
+s6 = client.get("/opendesign/login/status?force=1").json()
+check("⑭ .env 写入被拒 → error.kind=internal 且不清在途",
+      s6.get("ok") is False and (s6.get("error") or {}).get("kind") == "internal" and bool(m._LOGIN),
+      str(s6.get("error")))
+_hc_cfg.save_env_value = _orig_save
+
+# (5)(6)(7) 批准 → signed_in；写 .env 单行；清缓存后 /usage 用新 key
+_reset_login(); _TOKEN_CALLS.clear()
+_TOKEN_QUEUE[:] = [{"controlKey": "vela_ctrl_test", "user": {"email": "u@example.com"}}]
+m._http_json = fake_od
+m.CACHE.clear()
+before = client.get("/usage?provider=opendesign").json()           # 先缓存 login_required
+client.post("/opendesign/login/start")
+s7 = client.get("/opendesign/login/status?force=1").json()
+check("⑭ 批准 → status=signed_in", s7.get("status") == "signed_in", str(s7.get("status")))
+env_lines = [ln for ln in (_tmp14 / ".env").read_text(encoding="utf-8").splitlines()
+             if ln.startswith("OPENDESIGN_CONTROL_KEY=")]
+check("⑭ controlKey 以单行写入 .env（OPENDESIGN_CONTROL_KEY 行数=1）",
+      before.get("ok") is False and len(env_lines) == 1 and env_lines[0].endswith("vela_ctrl_test"),
+      f"lines={len(env_lines)}")
+after = client.get("/usage?provider=opendesign").json()             # 不带 force：靠缓存被清
+check("⑭ 登录后 /usage 收到新 key 并返回窗口",
+      after.get("ok") is True and [w["id"] for w in (after.get("windows") or [])] == ["rolling", "weekly"],
+      str(after.get("error") or (after.get("key") or {}).get("error")))
+m._hermes_home = _home14
+m._http_json = orig_od_http
+m._post_json = orig_post
+os.environ.pop("OPENDESIGN_CONTROL_KEY", None)   # save_env_value 会发布到进程 os.environ（_publish_env_value）
+
 print("\n== 缓存行为 ==")
 m.CACHE.clear()
 a = client.get("/usage").json()

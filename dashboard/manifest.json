@@ -1,8 +1,8 @@
 {
   "name": "opencode-go-usage",
-  "label": "Coding Plan Usage (Go / GOAT)",
-  "description": "Model-gated desktop status-bar chip for coding-plan usage: OpenCode Go (/zen/go/v1/usage) and Command Code GOAT (/alpha/billing/credits + /alpha/billing/subscriptions); hidden on Zen or other providers.",
-  "version": "1.3.3",
+  "label": "Coding Plan Usage (Go / GOAT / OpenDesign)",
+  "description": "Model-gated desktop status-bar chip for coding-plan usage: OpenCode Go (/zen/go/v1/usage), Command Code GOAT (/alpha/billing/credits + /alpha/billing/subscriptions) and OpenDesign (amr-api.open-design.ai workspaces/current + billing/preflight; device-code login writes controlKey to .env); hidden on Zen or other providers.",
+  "version": "1.4.0",
   "tab": { "hidden": true },
   "entry": "dist/index.js",
   "api": "plugin_api.py"

@@ -1,12 +1,13 @@
 /**
- * opencode-go-usage — 编码套餐用量（OpenCode Go / Command Code GOAT）桌面状态栏芯片（桌面半）。
+ * opencode-go-usage — 编码套餐用量（OpenCode Go / Command Code GOAT / OpenDesign）桌面状态栏芯片（桌面半）。
  * 仅注册 statusbar 芯片，不提供 rail 页面；未命中套餐时芯片不存在。
  *
  * 芯片：  Go | GOAT [███████░░░] 53%  —— 三个窗口里最紧张的那个；颜色按三段阈值
  * 点击：  应用内详情面板（不跳转外部页面）
  * 数据：  本插件自有后端 /api/plugins/opencode-go-usage/{gate,usage}
  *        （见 plugins/opencode-go-usage/dashboard/plugin_api.py；只读、免登录；
- *          后端注册表按套餐选家：opencode-go / commandcode-goat）
+ *          后端注册表按套餐选家：opencode-go / commandcode-goat / opendesign）
+ *          OpenDesign 未登录时芯片显示「需登录」，面板给设备码登录按钮（POST /opendesign/login/start）
  *
  * 模型门控（v1.1）：**只在使用本站套餐的模型时才显示芯片** ——
  *   · 当前模型跑在 OpenCode Go → 显示 Go 用量；跑在 Command Code（GOAT）→ 显示 GOAT 用量；
@@ -24,11 +25,13 @@
  * 标记（源文件更新后需要一次 Rescan / 重开 App 触发同步，之后热重载生效）。
  */
 import { haptic, host, queryClient, STATUSBAR_AREAS, usePluginI18n, useQuery } from '@hermes/plugin-sdk'
+import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'opencode-go-usage'
 const REFRESH_MS = 300_000
 const GATE_RETRY_MS = [1500, 4000] // 模型切换后会话行可能晚一拍落库 → 延迟复核
+const LOGIN_START_TIMEOUT_MS = 20_000 // 「登录中…」最长等 20s，避免 start 挂死时按钮永远禁用
 
 let rest = null // ctx.rest，register() 时注入
 let tRef = null // ctx.i18n.t
@@ -97,6 +100,14 @@ function usableData(data) {
   return Boolean((data.windows && data.windows.length) || data.balance)
 }
 
+/** 未登录 / 登录失效（缺 controlKey 或控制面 401）→ 芯片显示「需登录」并给登录按钮。 */
+function needsLoginOf(data) {
+  return Boolean(
+    data && ((data.error && data.error.kind === 'login_required') ||
+             (data.key && data.key.error && data.key.error.kind === 'login_required'))
+  )
+}
+
 function useUsage() {
   const providerId = activeProviderId
   return useQuery({
@@ -145,7 +156,13 @@ function reasonText(t, error) {
     unauthorized: 'errUnauthorized',
     entitlement: 'errEntitlement',
     malformed: 'errMalformed',
-    unknown_provider: 'errProvider'
+    unknown_provider: 'errProvider',
+    login_required: 'errLoginRequired',
+    forbidden: 'errForbidden',
+    workspace_missing: 'errWorkspaceMissing',
+    no_workspace: 'errWorkspaceMissing',
+    no_plan: 'errNoPlan',
+    upstream: 'errUpstream'
   }
   return t(map[kind] || 'errUnknown')
 }
@@ -154,6 +171,9 @@ function reasonFromQuery(t, query) {
   if (query.isError) return t('errBackend')
   return reasonText(t, query.data && query.data.error)
 }
+
+const LINK_BTN =
+  'rounded border border-(--ui-stroke-tertiary) px-2 py-0.5 text-(--ui-text-secondary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground'
 
 // ---------------------------------------------------------------------------
 // 模型门控：/gate 判定 + 芯片的动态注册/注销
@@ -240,8 +260,10 @@ function ChipLabel() {
 
 /** 芯片的数值部分：windows → `[███░░░░░░░] 53%`；balance → `$12.34`。 */
 function ChipDetail() {
+  const t = usePluginI18n(ID)
   const query = useUsage()
   if (query.isPending) return jsx('span', { children: '…' })
+  if (needsLoginOf(query.data)) return jsx('span', { className: 'opacity-70', children: t('chipNeedLogin') })
   const data = query.data
   if (!usableData(data)) return jsx('span', { className: 'opacity-70', children: '—' })
   if (data.provider.kind === 'balance') {
@@ -330,6 +352,125 @@ function UsagePanel() {
   const isBalance = ready && data.provider.kind === 'balance'
   const windows = ready && !isBalance ? windowsOf(data.windows) : null
   const top = windows ? topWindow(windows) : null
+  const needsLogin = needsLoginOf(data)
+  const errObj = data ? ((data.key && data.key.error) || data.error) : null
+
+  const [login, setLogin] = useState(null)        // 后端 start/status 返回的公开字段
+  const [loginErr, setLoginErr] = useState('')    // '' | 'rate_limited' | 'expired' | 'denied' | 'error'
+  const [starting, setStarting] = useState(false) // 点击「登录」后等待 start 响应期间
+  const loginKey = login ? (login.userCode || '') : ''
+
+  const startLogin = async () => {
+    if (starting) return
+    haptic('tap')
+    setStarting(true)
+    setLoginErr('')
+    const timeoutMs = LOGIN_START_TIMEOUT_MS
+    const timers =
+      ctxRef && typeof ctxRef.setTimeout === 'function'
+        ? ctxRef
+        : { setTimeout: (fn, ms) => { const id = setTimeout(fn, ms); return () => clearTimeout(id) } }
+    let cancelWatch = null
+    try {
+      const res = await Promise.race([
+        rest('/opendesign/login/start', { method: 'POST', body: {}, timeoutMs }),
+        new Promise((_, reject) => {
+          cancelWatch = timers.setTimeout(() => reject(new Error('login start timeout')), timeoutMs)
+        })
+      ])
+      if (res && res.ok) setLogin(res)
+      else {
+        setLogin(null)
+        setLoginErr((res && res.error && res.error.kind) === 'rate_limited' ? 'rate_limited' : 'error')
+      }
+    } catch {
+      setLogin(null)
+      setLoginErr('error')
+    } finally {
+      if (typeof cancelWatch === 'function') cancelWatch()
+      setStarting(false)
+    }
+  }
+  const openActivation = () => {
+    const u = login && login.activationUrl
+    if (typeof u !== 'string' || !u.startsWith('https://')) return
+    let h = ''
+    try {
+      h = new URL(u).hostname
+    } catch {
+      return
+    }
+    if (!(h === 'open-design.ai' || h.endsWith('.open-design.ai'))) return
+    if (ctxRef && ctxRef.os && ctxRef.os.openExternal) void ctxRef.os.openExternal(u)
+  }
+  const copyCode = () => {
+    if (login && login.userCode && ctxRef && ctxRef.os && ctxRef.os.writeClipboard) {
+      void ctxRef.os.writeClipboard(login.userCode)
+    }
+  }
+  const LOGIN_ERR_KEYS = { rate_limited: 'errRateLimited', expired: 'odLoginExpired', denied: 'odLoginDenied' }
+  const loginErrText = loginErr ? t(LOGIN_ERR_KEYS[loginErr] || 'odLoginError') : ''
+
+  // 统一处理 /login/status 的各种回答（轮询与重开面板 hydrate 共用，避免两处行为分叉）
+  const applyLoginStatus = st => {
+    if (!st) return
+    if (st.ok === false) {
+      if (st.error && st.error.kind === 'internal') {
+        // .env 写不进：回登录态让用户重试
+        setLogin(null)
+        setLoginErr('error')
+      }
+      return
+    }
+    if (st.status === 'pending') {
+      if (st.userCode) setLogin(st)
+      return
+    }
+    if (st.status === 'signed_in') {
+      setLogin(null)
+      setLoginErr('')
+      forceNext = true
+      queryClient.invalidateQueries({ queryKey: [ID, 'usage', activeProviderId || 'none'] })
+      return
+    }
+    if (st.status === 'expired' || st.status === 'denied') {
+      setLogin(null)
+      setLoginErr(st.status)
+      return
+    }
+    if (st.status === 'idle') {
+      // 后端已无在途尝试（重启/已清理）：回未登录态
+      setLogin(null)
+      setLoginErr('')
+    }
+  }
+
+  // 重开面板 hydrate：后端仍持有在途设备码时取回它；若已登录则直接刷新用量
+  useEffect(() => {
+    if (!needsLogin || login) return undefined
+    void (async () => {
+      applyLoginStatus(await rest('/opendesign/login/status'))
+    })()
+    return undefined
+  }, [needsLogin, loginKey])
+
+  // 设备码状态轮询：signed_in → 强刷用量；expired/denied/idle → 回登录态
+  useEffect(() => {
+    if (!loginKey) return undefined
+    const ms = Math.max(2, Number(login && login.intervalSeconds) || 5) * 1000
+    const run = async () => {
+      if (login && login.expiresAt && Date.parse(login.expiresAt) <= Date.now()) {
+        setLogin(null)
+        setLoginErr('expired')
+        return
+      }
+      applyLoginStatus(await rest('/opendesign/login/status'))
+    }
+    const stop = ctxRef && typeof ctxRef.setInterval === 'function' ? ctxRef.setInterval(run, ms) : null
+    return () => {
+      if (typeof stop === 'function') stop()
+    }
+  }, [loginKey])
 
   const refresh = () => {
     haptic('tap')
@@ -340,7 +481,53 @@ function UsagePanel() {
   const title = ready && data.provider.display ? data.provider.display : t('panelTitle')
 
   const body = []
-  if (!data && query.isPending) {
+  if (needsLogin) {
+    if (login) {
+      body.push(
+        jsx('p', { className: 'text-[1.05rem] tabular-nums text-foreground', children: login.userCode || '' }, 'login-code')
+      )
+      body.push(jsx('p', { className: 'text-(--ui-text-tertiary)', children: t('odLoginHint') }, 'login-hint'))
+      const exp = login.expiresAt ? resetText(login.expiresAt) : ''
+      if (exp) {
+        body.push(
+          jsx('p', { className: 'text-(--ui-text-quaternary)', children: t('odLoginExpiresIn', exp) }, 'login-exp')
+        )
+      }
+      body.push(
+        jsxs(
+          'div',
+          {
+            className: 'flex items-center gap-2',
+            children: [
+              jsx('button', { type: 'button', className: LINK_BTN, onClick: openActivation, children: t('odLoginOpen') }, 'login-open'),
+              jsx('button', { type: 'button', className: LINK_BTN, onClick: copyCode, children: t('odLoginCopy') }, 'login-copy')
+            ]
+          },
+          'login-actions'
+        )
+      )
+    } else {
+      body.push(
+        jsx('p', { className: 'text-(--ui-text-tertiary)', children: t('errLoginRequired') }, 'login-required')
+      )
+      if (loginErrText) {
+        body.push(jsx('p', { className: 'text-(--ui-text-tertiary)', children: loginErrText }, 'login-err'))
+      }
+      body.push(
+        jsx(
+          'button',
+          {
+            type: 'button',
+            className: LINK_BTN + (starting ? ' opacity-60' : ''),
+            disabled: starting,
+            onClick: startLogin,
+            children: starting ? t('odLoginStarting') : t('odLogin')
+          },
+          'login-start'
+        )
+      )
+    }
+  } else if (!data && query.isPending) {
     body.push(jsx('p', { className: 'text-(--ui-text-tertiary)', children: t('loading') }, 'loading'))
   } else if (data && data.ok === false) {
     body.push(
@@ -352,7 +539,7 @@ function UsagePanel() {
     body.push(
       jsx(
         'p',
-        { className: 'text-(--ui-text-tertiary)', children: reasonFromQuery(t, query) },
+        { className: 'text-(--ui-text-tertiary)', children: errObj ? reasonText(t, errObj) : t('errUnknown') },
         'errk'
       )
     )
@@ -491,7 +678,25 @@ const BUNDLES = {
     errMalformed: 'Unexpected response from the provider',
     errProvider: 'Unknown provider id',
     errBackend: 'Backend not reachable — add the plugin to plugins.enabled and restart the backend',
-    errUnknown: 'Unknown error'
+    errUnknown: 'Unknown error',
+    chipNeedLogin: 'Sign in',
+    'chipTitle_opendesign': 'OpenDesign usage — click for details',
+    'chipToggle_opendesign': 'OpenDesign usage',
+    errLoginRequired: 'Not signed in to OpenDesign (or the login expired)',
+    errForbidden: 'This account cannot read usage (403)',
+    errWorkspaceMissing: 'No readable workspace (404)',
+    errNoPlan: 'No Design Plan on this account',
+    errUpstream: 'OpenDesign service is temporarily unavailable',
+    errRateLimited: 'Too many login attempts — wait a few seconds',
+    odLogin: 'Sign in to OpenDesign',
+    odLoginStarting: 'Signing in…',
+    odLoginOpen: 'Open browser',
+    odLoginCopy: 'Copy code',
+    odLoginExpiresIn: value => `expires in ${value}`,
+    odLoginExpired: 'Login code expired — sign in again',
+    odLoginDenied: 'Approval was cancelled or denied',
+    odLoginError: 'Could not complete OpenDesign sign-in',
+    odLoginHint: 'Approve the code in your browser; this panel updates itself.'
   },
   zh: {
     chipTitle: '编码套餐用量 — 点击查看详情',
@@ -522,16 +727,34 @@ const BUNDLES = {
     errMalformed: '提供商返回了预期外的内容',
     errProvider: '未知的提供商 id',
     errBackend: '后端不可达 — 确认已加入 plugins.enabled 并重启后端后生效',
-    errUnknown: '未知错误'
+    errUnknown: '未知错误',
+    chipNeedLogin: '需登录',
+    'chipTitle_opendesign': 'OpenDesign 用量 — 点击查看详情',
+    'chipToggle_opendesign': 'OpenDesign 用量',
+    errLoginRequired: '未登录 OpenDesign（或登录已失效）',
+    errForbidden: '该账号没有查看额度的权限（403）',
+    errWorkspaceMissing: '找不到可读的工作区',
+    errNoPlan: '该账号没有 Design Plan 额度',
+    errUpstream: 'OpenDesign 服务暂时不可用',
+    errRateLimited: '登录请求太频繁，请稍等几秒',
+    odLogin: '登录 OpenDesign',
+    odLoginStarting: '登录中…',
+    odLoginOpen: '打开浏览器',
+    odLoginCopy: '复制验证码',
+    odLoginExpiresIn: value => `${value} 后失效`,
+    odLoginExpired: '登录码已过期，请重新登录',
+    odLoginDenied: '审批已取消或被拒绝，请重新登录',
+    odLoginError: 'OpenDesign 登录未完成，请重试',
+    odLoginHint: '在浏览器里批准该验证码；本面板会自动刷新。'
   }
 }
 
 export default {
   id: ID, // 必须与目录名一致
-  name: '编码套餐用量（Go / GOAT）',
+  name: '编码套餐用量（Go / GOAT / OpenDesign）',
   register(ctx) {
     ctxRef = ctx
-    rest = path => ctx.rest(path)
+    rest = (path, opts) => ctx.rest(path, opts)
     ctx.i18n.register(BUNDLES)
     tRef = ctx.i18n.t
 

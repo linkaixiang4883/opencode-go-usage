@@ -4,6 +4,23 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.4.0] - 2026-12-16
+
+### Added
+
+- 桌面状态栏芯片新增第三家 OpenDesign：后端在 `PROVIDERS` 注册 `opendesign`，读控制面 `amr-api.open-design.ai` 的 `workspaces/current` + `billing/preflight`（归一成 5h/7d 窗口），模型门控 `opendesign`；未登录/登录失效时芯片显示「需登录」。
+- 新增 `POST /opendesign/login/start`、`GET /opendesign/login/status` 设备码登录端点与面板「登录 OpenDesign」按钮（6 位码 + 打开浏览器 + 复制验证码，批准后自动刷新用量）。
+- 新增错误 kind：`login_required` / `forbidden` / `workspace_missing` / `no_plan` / `no_workspace` / `upstream` / `rate_limited` / `internal`。
+
+### Changed
+
+- `ProviderSpec` 新增 `no_key_kind`、`prefer_dotenv` 字段（默认值保持旧语义）。
+- OpenDesign 的 controlKey 经公开 API `save_env_value` 写入 `$HERMES_HOME/.env` 的 `OPENDESIGN_CONTROL_KEY`（兼容读 `VELA_CONTROL_KEY`）并清用量缓存。
+- 桌面面板 `!ready` 分支改从 `key.error || error` 取错误对象（修复 403/no_plan 等非登录错误显示 Unknown error）。
+- 设备码登录请求的 `cliVersion` 改为 `hermes-agent-plugin/<版本>`（原 `opencode-go-usage/<版本>`），并给登录 start / 状态迁移（signed_in / expired / denied / 落盘失败）补日志（不记 userCode/密钥）。
+- 面板「登录 OpenDesign」点击后显示「登录中…」并禁用按钮（等待 start 响应期间的反馈），20 秒看门狗超时后恢复按钮并提示失败（避免请求挂死时按钮永久禁用）。
+- 修复登录成功后不自动刷新：重开面板的 hydrate 分支原先只认 `pending` 状态，遇到后端已 `signed_in` 会忽略（要等 60s 缓存过期再手动点一下才拉到用量）；现在 hydrate 与轮询共用同一套状态处理，`signed_in` 立即 `forceNext` + 失效用量查询。
+
 ## [1.3.3] - 2026-12-13
 
 ### Fixed
