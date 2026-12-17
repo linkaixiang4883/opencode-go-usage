@@ -184,10 +184,28 @@ function clearGateRetries() {
   retryTimers = []
 }
 
+/** 当前会话的 **stored** 会话 id（`host.state.focusedStoredSessionId`）——gate 查 state.db 会话行的键。
+ *
+ * 不要用 `host.state.focusedSessionId`：那是运行时会话 sid（Hermes 1.0.x 为 `uuid4().hex[:8]`
+ * 的进程内临时值，不落 state.db）。`/gate` 拿它查不到会话行就掉回配置默认 provider
+ * （本机 = opencode-go）→ 从 opencode-go 切到 OpenDesign 模型时芯片一直停在 Go
+ * （2026-12-17 在 Hermes v1.0.6 实测；旧版以为运行时 id 是 state.db 行是误判）。
+ * focusedStoredSessionId 是会话列表那一行的 id（压缩链的 tip 行），`/model` 切换会更新该行
+ * 的 `model_config.provider`。stored 缺失（草稿）时才退回运行时 id。
+ */
+function gateSessionId() {
+  const state = host && host.state
+  const storedAtom = state && state.focusedStoredSessionId
+  const stored = storedAtom && typeof storedAtom.get === 'function' ? String(storedAtom.get() || '') : ''
+  if (stored) return stored
+  const runtimeAtom = state && state.focusedSessionId
+  return runtimeAtom && typeof runtimeAtom.get === 'function' ? String(runtimeAtom.get() || '') : ''
+}
+
 async function resolveGate() {
   if (!rest) return null
   const model = String(host.state.model.get() || '')
-  const session = String(host.state.focusedStoredSessionId.get() || '')
+  const session = gateSessionId()
   const params = new URLSearchParams()
   if (model) params.set('model', model)
   if (session) params.set('session', session)
@@ -765,10 +783,18 @@ export default {
     const unsubscribeSession = host.state.focusedStoredSessionId.subscribe(() => {
       void syncGate()
     })
+    const runtimeAtom = host.state.focusedSessionId
+    const unsubscribeRuntime =
+      runtimeAtom && typeof runtimeAtom.subscribe === 'function'
+        ? runtimeAtom.subscribe(() => {
+            void syncGate()
+          })
+        : null
 
     ctx.onDispose(() => {
       unsubscribeModel()
       unsubscribeSession()
+      if (typeof unsubscribeRuntime === 'function') unsubscribeRuntime()
       clearGateRetries()
       if (chipDispose) {
         chipDispose()

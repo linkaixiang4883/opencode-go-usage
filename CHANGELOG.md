@@ -4,6 +4,12 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.4.1] - 2026-12-17
+
+### Fixed
+
+- 切到 OpenDesign 模型后芯片仍停在 OpenCode Go：`/gate` 的 `session` 必须是 **stored 会话 id**（`host.state.focusedStoredSessionId`，会话列表那一行的 id = `state.db` 的会话行，`/model` 切换会更新该行的 `model_config.provider`）。`host.state.focusedSessionId` 是运行时会话 sid（`uuid4().hex[:8]` 的进程内临时值，不落 `state.db`）→ gate 查不到行就掉回配置默认 provider（本机 `opencode-go`），于是切到 OpenDesign 仍显示 Go 芯片。Hermes v1.0.6 实测；此前把 `session` 改成运行时 id 的「修复」只是靠配置默认兜底看起来对，已纠正为 stored 优先、缺失（草稿）才退回运行时 id。
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

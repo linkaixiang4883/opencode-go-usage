@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 包版本 | `1.4.0`（文件校验和以附录 A 为准） |
+| 包版本 | `1.4.1`（文件校验和以附录 A 为准） |
 | 安装源 | 本文件所在的目录 = 插件树本身，同时是**独立 Git 仓库的根**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
 | 安装目标 | `<HERMES_HOME>/plugins/opencode-go-usage/` |
 | 派生目标（App 自动写，**不要手改**） | `<HERMES_HOME>/desktop-plugins/opencode-go-usage/` |
@@ -119,7 +119,7 @@ hermes plugins install "file://<仓库根目录绝对路径>" --enable
 ```
 <HERMES_HOME>/plugins/opencode-go-usage/
 ├── AGENT-INSTALL.md             # 本说明书（随插件走；不参与附录 A 校验）
-├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.4.0, kind=standalone
+├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.4.1, kind=standalone
 ├── __init__.py                  # agent 半（空 register）
 ├── dashboard/
 │   ├── manifest.json            # tab.hidden=true + api=plugin_api.py
@@ -167,7 +167,7 @@ hermes plugins enable opencode-go-usage
 核对：
 
 ```bash
-hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.4.0
+hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.4.1
 hermes plugins doctor opencode-go-usage              # 期望 "OK: runtime discovery, manifest parsing, import, and registration passed"
 ```
 
@@ -292,7 +292,7 @@ hermes plugins doctor opencode-go-usage
 期望（逐字）：
 
 ```
-  manifest: opencode-go-usage 1.4.0 (standalone)
+  manifest: opencode-go-usage 1.4.1 (standalone)
   OK: runtime discovery, manifest parsing, import, and registration passed
 ```
 
@@ -406,18 +406,18 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `plugin.yaml` | 1017 | `70b5f3c60c4a7f71b7fcc3be04e56fa134ceaa8571705481713bd220e97e34f3` |
+| `plugin.yaml` | 1017 | `a169910b82b34299aa9e5201268b47b74f4d1eadbaf1dcea452eef223326dc2f` |
 | `__init__.py` | 718 | `e80ecf90e5f83917ff4151017a4dfa3634b361afa62860dbf8765f782a8a0258` |
-| `dashboard/manifest.json` | 540 | `d525758e621a6a987c1cc63a59d052c5aec095f6c6be1f89ad388ef5d8fd329d` |
+| `dashboard/manifest.json` | 540 | `6f9bf13dc7e579e3698f4931a7cfbe498378921630dfff0a21461f5b81ed8a07` |
 | `dashboard/plugin_api.py` | 43737 | `32ca9f5a14fc2823f1da74c4e4f3b6f0de52886fd98f4b58ada013fa70e8c4ba` |
 | `dashboard/dist/index.js` | 304 | `45685cfc0675ce36620d347ba1a9026a8dd691fdcb52087c5f7671a76fa5a6a6` |
-| `desktop/plugin.js` | 29227 | `370b65820ba980e15ed26c918a2c84c0c987944e9b55e33f9a794e929e20b857` |
+| `desktop/plugin.js` | 30670 | `48d0dd73cdfe6a9831fcbf3a928fbf1e405ad1e8673e54108cfb2327044cdf80` |
 | `tests/test_plugin_api.py` | 34607 | `89a71e6c4e321e7de7e2d946cd1c141287467d3130cc514d0d01149901b4a31c` |
-| `tests/desktop_smoke.mjs` | 17489 | `01893cea69eb00411be5aa20d8594baecae8223595b00f0a4631171e808b403b` |
-| `README.md` | 1030 | `4360db04a5aa129481b162ca68141db8e1ad0e7b01776c372f0b0184e116a74d` |
+| `tests/desktop_smoke.mjs` | 18427 | `4c697d3dacfbc62b3b4c22ef94ddf03c40c18c13cc19012916e7ae0b0c75a3a6` |
+| `README.md` | 1030 | `e4f1170cff4bd5ea7b58d2f4ec45271ce0c1993fc4d98043dc2552f12982e38a` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
-| `AGENTS.md` | 6010 | `d22ba8559cca940076e17225daf0e943b74d7b823d6081028bad546a23f126e1` |
+| `AGENTS.md` | 6367 | `6bb6f7ed890b1c599563249f554939a8741af433b99398c5d6869f39cff80bd4` |
 
 自查（可选）：
 

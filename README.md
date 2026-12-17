@@ -20,4 +20,4 @@ hermes plugins install linkaixiang4883/opencode-go-usage --enable
 
 ## 版本
 
-当前 `1.4.0`。无插件状态文件（用量只走后端内存缓存）；不写插件目录。OpenDesign controlKey 在用户完成设备码登录后由后端经公开 API `hermes_cli.config.save_env_value` 写入 `$HERMES_HOME/.env` 的 `OPENDESIGN_CONTROL_KEY` 一行（唯一落盘副作用，不写插件目录）。
+当前 `1.4.1`。无插件状态文件（用量只走后端内存缓存）；不写插件目录。OpenDesign controlKey 在用户完成设备码登录后由后端经公开 API `hermes_cli.config.save_env_value` 写入 `$HERMES_HOME/.env` 的 `OPENDESIGN_CONTROL_KEY` 一行（唯一落盘副作用，不写插件目录）。

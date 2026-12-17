@@ -31,7 +31,8 @@ export const haptic = () => {};
 export const host = {
   state: {
     model: { get: () => globalThis.__model ?? 'opencode-go/deepseek-v4.1-flash', subscribe: () => () => {} },
-    focusedStoredSessionId: { get: () => globalThis.__session ?? 's1', subscribe: () => () => {} }
+    focusedStoredSessionId: { get: () => globalThis.__session ?? 's1', subscribe: () => () => {} },
+    focusedSessionId: { get: () => globalThis.__runtimeSession ?? null, subscribe: () => () => {} }
   }
 };
 export function usePluginI18n() { return (key) => (globalThis.__i18n && globalThis.__i18n[key]) || key; }
@@ -58,6 +59,7 @@ await import(pathToFileURL(path.join(root, 'node_modules', 'react', 'index.js'))
 
 globalThis.__model = 'opencode-go/deepseek-v4.1-flash'
 globalThis.__session = 's1'
+globalThis.__runtimeSession = 'rt-9'
 globalThis.__calls = []
 globalThis.__invalidated = []
 globalThis.__osCalls = []
@@ -133,6 +135,23 @@ check('⑤ 不注册侧栏导航 / 命令面板', !registered.some(c => c.area =
 
 const chip = registered.find(c => c.area === 'statusBar.right' && c.id === 'chip')
 check('⑥ 命中套餐时注册状态栏芯片', !!chip, JSON.stringify(registered.map(c => ({ id: c.id, area: c.area }))))
+
+const gateCall = globalThis.__calls.find(c => c.p.startsWith('/gate'))
+check('⑥b gate 用 stored 会话 id（focusedStoredSessionId），不用运行时 sid',
+      !!gateCall && gateCall.p.includes('session=s1') && !gateCall.p.includes('session=rt-9'),
+      gateCall && gateCall.p)
+
+// 兜底：stored 缺失（草稿）时退回流式 id
+globalThis.__session = ''
+globalThis.__calls.length = 0
+const registered0 = []
+mod.default.register({ ...ctx, register: c => { registered0.push(c); return () => {} } })
+await new Promise(r => setTimeout(r, 10))
+const gateCall0 = globalThis.__calls.find(c => c.p.startsWith('/gate'))
+check('⑥c stored 缺失时退回 focusedSessionId',
+      !!gateCall0 && gateCall0.p.includes('session=rt-9'),
+      gateCall0 && gateCall0.p)
+globalThis.__session = 's1'
 
 function texts(node, out = []) {
   if (node == null || node === false) return out
