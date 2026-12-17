@@ -4,6 +4,14 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.4.2] - 2026-12-17
+
+### Changed
+
+- 芯片门控改用**直播 provider**：桌面插件经 `ctx.onEvent('session.info', …)` 监听网关事件流，把聚焦会话的 `payload.provider` 作为 `/gate?provider=` 传上去（与桌面模型 pill 同源，回合提交后到）；`/gate` 解析顺序变为 ① 直播 provider（`resolvedFrom=session_info`）② model 前缀 ③ `state.db` 会话行 ④ 配置默认。`state.db` 查询（`session=focusedStoredSessionId`）只留作未收到事件时的兜底——压缩谱系上行/落库时机导致的判错不再影响芯片。
+- 审核后加固：忽略 `status` 非 `applied` 的 `session.info` 帧与乱序旧 `revision`（对齐桌面 `resolveSessionInfoModelPatch` 的围栏）；有直播值时 `model` 用事件自带的（不再用可能属于别的会话的 `host.state.model`）；`liveProviders` 条目上限 200（FIFO 淘汰）；`liveGateProvider` 只在 `/gate` 成功后记（后端短时不可达后同值事件仍能重试）。注意回合中切模型是 deferred（`pending_model_switch`，网关下一回合提交时才推 `session.info`），芯片在那时跟家，不是点选瞬间。
+- 草稿态（还没建会话）也能跟家：SDK 的 `host.state` 没暴露 `$currentProvider`，桌面插件在无会话时读它存在 `localStorage` 的副本（`hermes.desktop.composer.provider` / `.model`，与模型 pill 同源）作为 `/gate?provider=`——修「空会话选了 OpenDesign 模型，芯片却落回配置默认 opencode-go」的问题；读不到时不传 `provider`，走原来的 `/gate` 兜底。
+
 ## [1.4.1] - 2026-12-17
 
 ### Fixed

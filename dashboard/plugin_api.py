@@ -845,14 +845,20 @@ def _config_provider() -> str:
     return ""
 
 
-def _resolve_active_provider(session: str, model: str) -> tuple[str, str]:
-    """三级解析：① model 前缀（仅当它确实是受支持套餐的 provider）→ ② 会话行 → ③ 配置默认。
+def _resolve_active_provider(session: str, model: str, provider: str = "") -> tuple[str, str]:
+    """四级解析：① 直播 provider（桌面 session.info 转发，最准）→ ② model 前缀（仅当它确实是受支持套餐的 provider）→ ③ 会话行 → ④ 配置默认。
+
+    直播 provider 来自桌面插件监听的网关 `session.info` 事件（`payload.provider`）——和模型 pill
+    同一份数据源：切完模型立刻到，不依赖 state.db 会话行何时落库/写在压缩链哪一行。
 
     前缀为什么要加"受支持套餐"这道闸：桌面给的 slug 可能是 `deepseek/deepseek-v4.1-flash`
     这种「厂商/模型」形态（Command Code 目录就是这样），首段是模型厂商名而不是 provider 名。
     只认注册表里的 provider，其余 slug 交给会话行/配置判断 —— 否则 GOAT 会话会被
     误判成 deepseek 而把芯片藏掉。
     """
+    live = _norm_provider(provider)
+    if live:
+        return live, "session_info"
     prefix = _provider_from_model(model)
     if prefix and _match_usage_provider(prefix):
         return prefix, "prefix"
@@ -877,16 +883,16 @@ def _match_usage_provider(provider: str) -> Optional[ProviderSpec]:
 
 
 @router.get("/gate")
-async def gate(session: str = "", model: str = "") -> dict:
+async def gate(session: str = "", model: str = "", provider: str = "") -> dict:
     """模型门控判定：当前模型是否属于某个已支持套餐（决定芯片显示/隐藏）。"""
     try:
-        provider, source = _resolve_active_provider(session, model)
-        spec = _match_usage_provider(provider)
+        resolved, source = _resolve_active_provider(session, model, provider)
+        spec = _match_usage_provider(resolved)
         return {
             "ok": True,
             "matched": spec is not None,
             "provider": spec.id if spec else None,
-            "resolvedProvider": provider,
+            "resolvedProvider": resolved,
             "resolvedFrom": source,
         }
     except Exception as exc:  # 兜底：拿不准时"不匹配"（隐藏），别误导

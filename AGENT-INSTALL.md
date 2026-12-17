@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 |---|---|
-| 包版本 | `1.4.1`（文件校验和以附录 A 为准） |
+| 包版本 | `1.4.2`（文件校验和以附录 A 为准） |
 | 安装源 | 本文件所在的目录 = 插件树本身，同时是**独立 Git 仓库的根**（`hermes plugins install` 可直接装，见 §3.1）；本说明书随插件一起装进去 |
 | 安装目标 | `<HERMES_HOME>/plugins/opencode-go-usage/` |
 | 派生目标（App 自动写，**不要手改**） | `<HERMES_HOME>/desktop-plugins/opencode-go-usage/` |
@@ -119,7 +119,7 @@ hermes plugins install "file://<仓库根目录绝对路径>" --enable
 ```
 <HERMES_HOME>/plugins/opencode-go-usage/
 ├── AGENT-INSTALL.md             # 本说明书（随插件走；不参与附录 A 校验）
-├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.4.1, kind=standalone
+├── plugin.yaml                  # 清单：name=opencode-go-usage, version=1.4.2, kind=standalone
 ├── __init__.py                  # agent 半（空 register）
 ├── dashboard/
 │   ├── manifest.json            # tab.hidden=true + api=plugin_api.py
@@ -167,7 +167,7 @@ hermes plugins enable opencode-go-usage
 核对：
 
 ```bash
-hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.4.1
+hermes plugins list | grep -i opencode-go-usage      # 期望 Status = enabled，Version = 1.4.2
 hermes plugins doctor opencode-go-usage              # 期望 "OK: runtime discovery, manifest parsing, import, and registration passed"
 ```
 
@@ -198,10 +198,13 @@ App 已经开着、只是不想重开时的替代路径（能救活桌面半，�
 - `opendesign` → 显示 `OD` 芯片（未登录显示「需登录」，面板给登录按钮）
 - 其他（含 `opencode-zen`）→ 芯片隐藏，这是设计。
 
-判定顺序（`plugin_api.py` 的 `/gate`）：① 模型串前缀**且**该前缀在注册表里 → ② 会话在
-`state.db` 的 provider（`model_config.provider` → `billing_provider`；本行解析不出时沿
-压缩链 `parent_session_id` 上溯，自动压缩轮转后也稳定）→ ③ `config.yaml` 的
-`model.provider`。注意**不要**指望"模型串首段就是 provider"：Command Code 的模型 id 形如
+判定顺序（`plugin_api.py` 的 `/gate`）：① 桌面直播 provider（`?provider=`，桌面插件从网关
+`session.info` 事件的 `payload.provider` 转发，与桌面模型 pill 同源；回合中切模型是 deferred，
+下一回合提交时才推。草稿态（还没建会话、没有 `session.info`）改读 composer 的
+`localStorage` 副本 `hermes.desktop.composer.provider`（同源））→ ② 模型串前缀**且**该
+前缀在注册表里 → ③ 会话在 `state.db` 的 provider（`model_config.provider` → `billing_provider`；
+本行解析不出时沿压缩链 `parent_session_id` 上溯，自动压缩轮转后也稳定）→ ④ `config.yaml`
+的 `model.provider`。注意**不要**指望"模型串首段就是 provider"：Command Code 的模型 id 形如
 `deepseek/deepseek-v4.1-flash`，首段是模型厂商名，所以前缀规则只认注册表内的名字。
 
 核对办法：
@@ -292,7 +295,7 @@ hermes plugins doctor opencode-go-usage
 期望（逐字）：
 
 ```
-  manifest: opencode-go-usage 1.4.1 (standalone)
+  manifest: opencode-go-usage 1.4.2 (standalone)
   OK: runtime discovery, manifest parsing, import, and registration passed
 ```
 
@@ -406,18 +409,18 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `plugin.yaml` | 1017 | `a169910b82b34299aa9e5201268b47b74f4d1eadbaf1dcea452eef223326dc2f` |
+| `plugin.yaml` | 1017 | `b2a597d0ff5befd6ff5ec7eee41844244f93ed154f430552b5708bfc28f308cb` |
 | `__init__.py` | 718 | `e80ecf90e5f83917ff4151017a4dfa3634b361afa62860dbf8765f782a8a0258` |
-| `dashboard/manifest.json` | 540 | `6f9bf13dc7e579e3698f4931a7cfbe498378921630dfff0a21461f5b81ed8a07` |
-| `dashboard/plugin_api.py` | 43737 | `32ca9f5a14fc2823f1da74c4e4f3b6f0de52886fd98f4b58ada013fa70e8c4ba` |
+| `dashboard/manifest.json` | 540 | `d1da05a40ac3d03327da68976d0537a95262eb3b0f652c381434f262d13ac748` |
+| `dashboard/plugin_api.py` | 44175 | `65e939d76bfa4bde1c61f2e0d4483ebe7264e470f700b70a22fb12aaa48300b5` |
 | `dashboard/dist/index.js` | 304 | `45685cfc0675ce36620d347ba1a9026a8dd691fdcb52087c5f7671a76fa5a6a6` |
-| `desktop/plugin.js` | 30670 | `48d0dd73cdfe6a9831fcbf3a928fbf1e405ad1e8673e54108cfb2327044cdf80` |
-| `tests/test_plugin_api.py` | 34607 | `89a71e6c4e321e7de7e2d946cd1c141287467d3130cc514d0d01149901b4a31c` |
-| `tests/desktop_smoke.mjs` | 18427 | `4c697d3dacfbc62b3b4c22ef94ddf03c40c18c13cc19012916e7ae0b0c75a3a6` |
-| `README.md` | 1030 | `e4f1170cff4bd5ea7b58d2f4ec45271ce0c1993fc4d98043dc2552f12982e38a` |
+| `desktop/plugin.js` | 35638 | `b3263331cc09257810c80d0305053efeaa3fb4f982637b237e922db834508cca` |
+| `tests/test_plugin_api.py` | 36013 | `a90e5b0018cffca7384b66b3e993a4d2e50068ccdd04c253a836355644fc3135` |
+| `tests/desktop_smoke.mjs` | 24785 | `3939d27a8ff2b782d7fbd7ddcfe23558edb87f7e26bd98155bab5c0c77446fb0` |
+| `README.md` | 1030 | `33c44bd3ee3a7b77cbb8f0c565c829a32b8c1aa0a20a0fd1a29764e72a49cbc8` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
-| `AGENTS.md` | 6367 | `6bb6f7ed890b1c599563249f554939a8741af433b99398c5d6869f39cff80bd4` |
+| `AGENTS.md` | 6906 | `3bcbc5ce61079fcb93d14a5398c924bbe4554e7183af9be7a360cd5483296279` |
 
 自查（可选）：
 

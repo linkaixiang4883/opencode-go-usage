@@ -12,9 +12,12 @@
  * 模型门控（v1.1）：**只在使用本站套餐的模型时才显示芯片** ——
  *   · 当前模型跑在 OpenCode Go → 显示 Go 用量；跑在 Command Code（GOAT）→ 显示 GOAT 用量；
  *   · opencode Zen / 其他任何 provider → 芯片完全消失（避免误导）。
- *   判定链路：监听 host.state.model（+焦点会话）→ 调后端 /gate →
- *   后端按 ① model 前缀（仅限受支持套餐的 provider）② 会话行（state.db 的 provider）
- *   ③ 配置默认 provider 解析 → 命中注册表的 model_providers 才注册芯片。
+ *   判定链路：监听网关 `session.info` 事件的 payload.provider（实时直播值，与桌面
+ *   模型 pill 同源）+ host.state.model（+焦点会话）→ 调后端 /gate?provider=&session=&model= →
+ *   后端按 ① 直播 provider ② model 前缀（仅限受支持套餐的 provider）③ 会话行（state.db 的 provider）
+ *   ④ 配置默认 provider 解析 → 命中注册表的 model_providers 才注册芯片。
+ *   草稿态（还没建会话、没 session.info）读 composer provider 的 localStorage 副本
+ *   （`hermes.desktop.composer.provider`，同源）兜底。
  *   将来再加一家 = 后端加一条 ProviderSpec（前端零改动；芯片前缀/面板标题都跟后端走）。
  *
  * 纯 ESM、无构建；只允许导入 @hermes/plugin-sdk / react / react/jsx-runtime，
@@ -42,6 +45,8 @@ let chipDispose = null // 当前芯片贡献的 disposer（未命中时为 null 
 let activeProviderId = null // 门控命中的用量 provider（如 opencode-go）
 let gateToken = 0 // 门控异步竞态令牌
 let retryTimers = []
+let liveProviders = new Map() // 运行时 session id → { provider, model, revision }（网关 session.info 直播值）
+let liveGateProvider = '' // 上次 gate 成功用过的直播 provider（同值不重复触发）
 
 // 与 opencode 官网 Go 面板一致的三段阈值：<50 绿 / 50–74 黄 / ≥75 红
 const TONE_COLORS = ['var(--ui-green)', 'var(--ui-yellow)', 'var(--ui-red)']
@@ -202,16 +207,63 @@ function gateSessionId() {
   return runtimeAtom && typeof runtimeAtom.get === 'function' ? String(runtimeAtom.get() || '') : ''
 }
 
+/** 当前聚焦会话最近一次 session.info 上报的直播值 `{provider, model, revision}`（无则 null）。 */
+function liveOf(runtimeSid) {
+  return runtimeSid ? liveProviders.get(runtimeSid) || null : null
+}
+
+/** 草稿态（还没有会话）拿 composer 的 provider：SDK 没暴露 `$currentProvider`，
+ *  只能读它的 localStorage 持久化副本（`hermes.desktop.composer.provider`，按 owner 可能带后缀；
+ *  和模型 pill 同源）。读不到返回 ''，交给 /gate 走配置兜底。 */
+function draftComposerProvider() {
+  try {
+    const ls = typeof localStorage === 'undefined' ? null : localStorage
+    if (!ls || typeof ls.key !== 'function') return ''
+    const model = String((host && host.state && host.state.model && host.state.model.get()) || '').trim()
+    const P = 'hermes.desktop.composer.provider'
+    const M = 'hermes.desktop.composer.model'
+    const pairs = []
+    for (let i = 0; i < ls.length; i += 1) {
+      const key = ls.key(i)
+      if (!key || (key !== P && !key.startsWith(P + '.'))) continue
+      const suffix = key.slice(P.length)
+      pairs.push({
+        provider: String(ls.getItem(key) || '').trim(),
+        model: String(ls.getItem(M + suffix) || '').trim()
+      })
+    }
+    const hit = pairs.find(p => p.provider && (!model || !p.model || p.model === model))
+    return hit ? hit.provider : ''
+  } catch (error) {
+    return ''
+  }
+}
+
 async function resolveGate() {
   if (!rest) return null
-  const model = String(host.state.model.get() || '')
+  const state = host && host.state
   const session = gateSessionId()
+  const runtime =
+    state && state.focusedSessionId && typeof state.focusedSessionId.get === 'function'
+      ? String(state.focusedSessionId.get() || '')
+      : ''
+  const live = liveOf(runtime)
+  const liveProvider = (live && live.provider) || ''
+  // 草稿（没有会话 id）没有 session.info → 退回 composer 的 provider（模型 pill 同源）
+  const composerProvider = !liveProvider && !session ? draftComposerProvider() : ''
+  const providerParam = liveProvider || composerProvider
+  // 有直播值时用事件带的 model（聚焦会话自己的），没有才退回 host.state.model（可能是别的会话的）
+  const model = String((live && live.model) || state.model.get() || '')
   const params = new URLSearchParams()
   if (model) params.set('model', model)
   if (session) params.set('session', session)
+  if (providerParam) params.set('provider', providerParam)
   try {
-    return await rest(`/gate?${params.toString()}`)
+    const decision = await rest(`/gate?${params.toString()}`)
+    liveGateProvider = providerParam // 仅成功后记：失败后同值事件仍可触发重判
+    return decision
   } catch (error) {
+    liveGateProvider = ''
     return null // 后端不可达 → 视为未命中（隐藏比误导好）；模型再变时会重试
   }
 }
@@ -791,10 +843,42 @@ export default {
           })
         : null
 
+    // 直播 provider：网关 session.info（payload 带 provider/model/revision；与模型 pill 同源）
+    // 围栏：非已确认帧（status 存在且非 'applied'）与乱序旧 revision 不采用，避免被回声/旧帧带偏。
+    const offSessionInfo =
+      typeof ctx.onEvent === 'function'
+        ? ctx.onEvent('session.info', event => {
+            try {
+              const payload = (event && event.payload) || {}
+              const sid = String((event && event.session_id) || payload.session_id || '')
+              if (!sid) return
+              if (typeof payload.status === 'string' && payload.status !== 'applied') return
+              const revision = typeof payload.revision === 'number' ? payload.revision : undefined
+              const prev = liveProviders.get(sid)
+              if (revision !== undefined && prev && typeof prev.revision === 'number' && revision < prev.revision) return
+              const provider = typeof payload.provider === 'string' ? payload.provider.trim() : ''
+              if (!provider) return
+              const model = typeof payload.model === 'string' ? payload.model.trim() : ''
+              // 无 revision 的帧（旧网关）不清已有 revision 围栏
+              const keptRevision = revision !== undefined ? revision : (prev && prev.revision)
+              liveProviders.set(sid, { provider, model, revision: keptRevision })
+              if (liveProviders.size > 200) liveProviders.delete(liveProviders.keys().next().value) // FIFO 上限
+              const focused = runtimeAtom && typeof runtimeAtom.get === 'function' ? String(runtimeAtom.get() || '') : ''
+              const same = Boolean(prev) && prev.provider === provider && prev.model === model
+              if (focused && focused === sid && (!same || provider !== liveGateProvider)) void syncGate()
+            } catch (error) {
+              /* 事件监听 fail-open：绝不影响宿主事件派发 */
+            }
+          })
+        : null
+
     ctx.onDispose(() => {
       unsubscribeModel()
       unsubscribeSession()
       if (typeof unsubscribeRuntime === 'function') unsubscribeRuntime()
+      if (typeof offSessionInfo === 'function') offSessionInfo()
+      liveProviders = new Map()
+      liveGateProvider = ''
       clearGateRetries()
       if (chipDispose) {
         chipDispose()

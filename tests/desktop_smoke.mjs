@@ -125,6 +125,10 @@ const ctx = {
   },
   register: c => { registered.push(c); return () => {} },
   onDispose: () => {},
+  onEvent: (type, listener) => {
+    if (type === 'session.info') globalThis.__onSessionInfo = listener
+    return () => { if (globalThis.__onSessionInfo === listener) globalThis.__onSessionInfo = null }
+  },
   i18n: { register: () => {}, t: key => (globalThis.__i18n && globalThis.__i18n[key]) || key }
 }
 mod.default.register(ctx)
@@ -384,6 +388,121 @@ renderPanel(chip2) // needsLogin: false → true → hydrate 拉 /login/status �
 await new Promise(r => setTimeout(r, 0))
 await new Promise(r => setTimeout(r, 0))
 check('⑳ hydrate 遇到 signed_in 触发用量刷新', globalThis.__invalidated.length >= 1, 'inv=' + globalThis.__invalidated.length)
+
+// ==== ㉑–㉓ 直播 provider：session.info 事件 → /gate 带 provider= → 重判 ====
+check('㉑a 注册时订阅了 session.info 事件', typeof globalThis.__onSessionInfo === 'function')
+globalThis.__gateData = { ok: true, matched: true, provider: 'opencode-go', resolvedFrom: 'session_info' }
+globalThis.__calls.length = 0
+if (globalThis.__onSessionInfo) {
+  globalThis.__onSessionInfo({ type: 'session.info', session_id: 'rt-9', payload: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } })
+}
+await new Promise(r => setTimeout(r, 10))
+const gateEv1 = globalThis.__calls.filter(c => c.p.startsWith('/gate')).pop()
+check('㉑b 聚焦会话 session.info(provider=opencode-go) → /gate 带 provider=',
+      !!gateEv1 && gateEv1.p.includes('provider=opencode-go'), gateEv1 && gateEv1.p)
+
+globalThis.__gateData = { ok: true, matched: true, provider: 'opendesign', resolvedFrom: 'session_info' }
+globalThis.__calls.length = 0
+if (globalThis.__onSessionInfo) {
+  globalThis.__onSessionInfo({ type: 'session.info', session_id: 'rt-9', payload: { provider: 'opendesign', model: 'deepseek-v4.1-flash-1214' } })
+}
+await new Promise(r => setTimeout(r, 10))
+const gateEv2 = globalThis.__calls.filter(c => c.p.startsWith('/gate')).pop()
+check('㉒ 切到 opendesign 的 session.info → /gate 带 provider=opendesign',
+      !!gateEv2 && gateEv2.p.includes('provider=opendesign'), gateEv2 && gateEv2.p)
+
+globalThis.__calls.length = 0
+if (globalThis.__onSessionInfo) {
+  globalThis.__onSessionInfo({ type: 'session.info', session_id: 'other-rt', payload: { provider: 'opendesign' } })
+}
+await new Promise(r => setTimeout(r, 10))
+check('㉓ 非聚焦会话的 session.info 不触发 gate 复核',
+      !globalThis.__calls.some(c => c.p.startsWith('/gate')), JSON.stringify(globalThis.__calls))
+
+// ==== ㉔–㉕ 事件换家（芯片真的重注册）+ 乱序旧 revision 帧被忽略 ====
+const chipOf = regs => regs.filter(c => c.area === 'statusBar.right' && c.id === 'chip').pop()
+const chipLabelOf = c => {
+  const el = c && c.data && c.data.label
+  return texts(el && typeof el.type === 'function' ? el.type(el.props) : el).join(' ')
+}
+globalThis.__session = 's1'
+globalThis.__runtimeSession = 'rt-9'
+// 当前 ctx2 芯片是 OD；发一条 opencode-go 的 session.info → 应切回 Go 芯片
+const chipBeforeGo = chipOf(registered2)
+globalThis.__gateData = { ok: true, matched: true, provider: 'opencode-go', resolvedFrom: 'session_info' }
+globalThis.__usageData = {
+  ok: true,
+  provider: { id: 'opencode-go', short: 'Go', display: 'OpenCode Go', kind: 'windows' },
+  windows: [{ id: 'rolling', label: 'Rolling', percent: 42, status: 'ok' }],
+  key: { poolStatus: 'ok', fallback: false },
+  poolSize: 1,
+  fetchedAt: new Date().toISOString()
+}
+if (globalThis.__onSessionInfo) {
+  globalThis.__onSessionInfo({ type: 'session.info', session_id: 'rt-9', payload: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } })
+}
+await new Promise(r => setTimeout(r, 10))
+const chipGo = chipOf(registered2)
+check('㉔a session.info 换到 opencode-go → 芯片重注册为 Go',
+      !!chipGo && chipGo !== chipBeforeGo && chipLabelOf(chipGo).includes('Go'), chipLabelOf(chipGo))
+
+globalThis.__gateData = { ok: true, matched: true, provider: 'opendesign', resolvedFrom: 'session_info' }
+globalThis.__usageData = {
+  ok: true,
+  provider: { id: 'opendesign', short: 'OD', display: 'OpenDesign', kind: 'windows' },
+  windows: [{ id: 'rolling', label: '5h', percent: 33, status: 'ok' }],
+  key: { poolStatus: 'ok', fallback: false },
+  poolSize: 1,
+  fetchedAt: new Date().toISOString()
+}
+if (globalThis.__onSessionInfo) {
+  globalThis.__onSessionInfo({ type: 'session.info', session_id: 'rt-9', payload: { provider: 'opendesign', model: 'deepseek-v4.1-flash-1214', revision: 10 } })
+}
+await new Promise(r => setTimeout(r, 10))
+const chipOd = chipOf(registered2)
+check('㉔b session.info 换到 opendesign → 芯片重注册为 OD',
+      !!chipOd && chipOd !== chipGo && chipLabelOf(chipOd).includes('OD'), chipLabelOf(chipOd))
+
+globalThis.__calls.length = 0
+if (globalThis.__onSessionInfo) {
+  globalThis.__onSessionInfo({ type: 'session.info', session_id: 'rt-9', payload: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', revision: 9 } })
+}
+await new Promise(r => setTimeout(r, 10))
+check('㉕ 乱序旧 revision（< 已见 10）的 session.info 被忽略',
+      !globalThis.__calls.some(c => c.p.startsWith('/gate')), JSON.stringify(globalThis.__calls))
+
+// ==== ㉖ 草稿态（无会话）：用 composer 的 provider（localStorage 持久化副本）兜底 ====
+globalThis.__session = ''
+globalThis.__runtimeSession = null
+globalThis.__model = 'deepseek-v4.1-flash-1214'
+const lsStore = {
+  'hermes.desktop.composer.provider': 'opendesign',
+  'hermes.desktop.composer.model': 'deepseek-v4.1-flash-1214'
+}
+globalThis.localStorage = {
+  get length() { return Object.keys(lsStore).length },
+  key: i => Object.keys(lsStore)[i] ?? null,
+  getItem: k => (Object.prototype.hasOwnProperty.call(lsStore, k) ? lsStore[k] : null)
+}
+globalThis.__gateData = { ok: true, matched: true, provider: 'opendesign', resolvedFrom: 'session_info' }
+globalThis.__calls.length = 0
+mod.default.register({ ...ctx, register: () => () => {} })
+await new Promise(r => setTimeout(r, 10))
+const gateDraft = globalThis.__calls.filter(c => c.p.startsWith('/gate')).pop()
+check('㉖ 草稿态用 composer provider（无 session=，带 provider=opendesign）',
+      !!gateDraft && gateDraft.p.includes('provider=opendesign') && !gateDraft.p.includes('session='),
+      gateDraft && gateDraft.p)
+
+delete lsStore['hermes.desktop.composer.provider']
+globalThis.__calls.length = 0
+mod.default.register({ ...ctx, register: () => () => {} })
+await new Promise(r => setTimeout(r, 10))
+const gateDraft2 = globalThis.__calls.filter(c => c.p.startsWith('/gate')).pop()
+check('㉖b 读不到 composer provider → 不传 provider=（交回 /gate 兜底）',
+      !!gateDraft2 && !gateDraft2.p.includes('provider='), gateDraft2 && gateDraft2.p)
+globalThis.__session = 's1'
+globalThis.__runtimeSession = 'rt-9'
+globalThis.__model = 'opencode-go/deepseek-v4.1-flash'
 
 const failed = results.filter(r => !r.ok).map(r => r.name)
 console.log('')

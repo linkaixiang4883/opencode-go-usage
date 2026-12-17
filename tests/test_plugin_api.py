@@ -219,6 +219,26 @@ g10 = client.get("/gate?model=deepseek-flash&session=abc123").json()
 check("⑥ 裸模型名 + 会话 zen → 不显示", g10["matched"] is False
       and g10["resolvedProvider"] == "opencode-zen", str(g10))
 
+# (h) 直播 provider（桌面转发 session.info 的 payload.provider）→ 最高优先级：不查库、不看会话行
+m._session_provider = lambda sid: "opencode-zen" if sid else None
+m._config_provider = lambda: "ollama-local"
+g11 = client.get("/gate?model=deepseek-v4.1-flash-1214&session=abc123&provider=opendesign").json()
+check("⑥ 直播 provider 优先于会话/配置（session_info）",
+      g11["matched"] is True and g11["provider"] == "opendesign"
+      and g11["resolvedFrom"] == "session_info", str(g11))
+g12 = client.get("/gate?model=deepseek-v4.1-flash&provider=opencode-go").json()
+check("⑥ 直播 provider=opencode-go → matched",
+      g12["matched"] is True and g12["provider"] == "opencode-go"
+      and g12["resolvedFrom"] == "session_info", str(g12))
+g13 = client.get("/gate?model=deepseek-v4.1-flash&session=abc123&provider=opencode-zen").json()
+check("⑥ 直播 provider 为他家（zen）→ 不显示",
+      g13["matched"] is False and g13["resolvedProvider"] == "opencode-zen", str(g13))
+# 直播 provider 压过合法的 model 前缀（前缀是受支持套餐时也不能抢）
+g14 = client.get("/gate?model=opencode-go/deepseek-v4.1-flash&session=abc123&provider=opendesign").json()
+check("⑥ 直播 provider 压过合法 model 前缀",
+      g14["matched"] is True and g14["provider"] == "opendesign"
+      and g14["resolvedFrom"] == "session_info", str(g14))
+
 m._session_provider, m._config_provider = orig_sess, orig_conf
 
 print("\n== ⑦ 失效 key 的顺延行为 ==")
