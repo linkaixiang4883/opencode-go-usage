@@ -4,6 +4,12 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.4.3] - 2026-12-20
+
+### Fixed
+
+- 压缩分叉后的会话 id 让 `/gate` 读回过期 provider（切到 OpenDesign 模型仍显示 Go 芯片）：桌面传的 stored id 是**谱系根**（`session_key = agent:<profile>:<platform>:<chat>:<根 id>`），根行是旧压缩段、`model_config.provider` 仍是切换前的 `opencode-go`，新段（tip）才是 `opendesign`。`_session_provider` 改为先按同一 `session_key` 取 `started_at` 最新的 tip 行解析，tip 解析不出再沿 `parent_session_id` 上溯（原上溯保留）；Hermes v1.0.8 实测（root `local-4aa91…` → `opencode-go`，tip `f8918889…` → `opendesign`）。
+
 ## [1.4.2] - 2026-12-17
 
 ### Changed

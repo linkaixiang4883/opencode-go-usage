@@ -788,6 +788,14 @@ def _session_provider(stored_session_id: str) -> Optional[str]:
     单读自己那行什么都解析不出，旧实现会掉进 config 默认兜底 → 「GOAT 会话刚压缩完，
     芯片跳回默认套餐（Go），直到用户切换会话才恢复」。continuation 与父行同属一场
     对话、provider 沿链一致，上溯取第一个能解析出声明的祖先即可（上限 16 跳）。
+
+    反过来也要下钻到谱系 tip（2026-12-20 实测，Hermes v1.0.8）：桌面传的 stored id 是
+    **谱系根**（`session_key = agent:<profile>:<platform>:<chat>:<根 id>`），压缩分叉后
+    根行是旧段——它的 model_config.provider 是切换前的旧值（opencode-go），新段（tip）
+    已切到 opendesign；只读根行会直接命中旧值，上溯也救不回来（实测根行
+    `_resolve_active_provider(root, od_model, '') → ('opencode-go', 'session')`）。
+    同一 session_key 的行共享同一场对话（DB 实测无跨 key 的父子边），取 started_at 最新
+    的行（tip）为准；tip 仍解析不出时再沿 parent_session_id 上溯（旧链兜底）。
     """
     sid = str(stored_session_id or "").strip()
     if not sid:
@@ -805,31 +813,59 @@ def _session_provider(stored_session_id: str) -> Optional[str]:
             id_col = next((c for c in ("session_id", "id", "sid") if c in cols), None)
             if id_col is None:
                 return None
-            wanted = [c for c in ("model_config", "billing_provider", "parent_session_id") if c in cols]
-            if not wanted:
+            wanted = [c for c in (id_col, "model_config", "billing_provider", "parent_session_id",
+                                  "session_key", "started_at") if c in cols]
+            if len(wanted) <= 1:
                 return None
-            seen: set[str] = set()
-            current = sid
-            for _ in range(_SESSION_LINEAGE_MAX_HOPS):
-                if not current or current in seen:
-                    break
-                seen.add(current)
+            order_sql = (f"ORDER BY COALESCE(started_at, 0) DESC, {id_col} DESC"
+                         if "started_at" in cols else f"ORDER BY {id_col} DESC")
+
+            def fetch_by(field: str, value: str) -> Optional[dict]:
                 row = con.execute(
-                    f"SELECT {','.join(wanted)} FROM sessions WHERE {id_col} = ?", (current,)
+                    f"SELECT {','.join(wanted)} FROM sessions WHERE {field} = ? {order_sql} LIMIT 1",
+                    (value,),
                 ).fetchone()
-                if not row:
-                    break
-                data = dict(zip(wanted, row))
-                provider = _provider_from_session_row(data)
-                if provider:
-                    return provider
-                nxt = data.get("parent_session_id")
-                current = str(nxt).strip() if nxt else ""
+                return dict(zip(wanted, row)) if row else None
+
+            def climb(start_id: str) -> Optional[str]:
+                seen: set[str] = set()
+                cur = start_id
+                for _ in range(_SESSION_LINEAGE_MAX_HOPS):
+                    if not cur or cur in seen:
+                        break
+                    seen.add(cur)
+                    d = fetch_by(id_col, cur)
+                    if not d:
+                        break
+                    provider = _provider_from_session_row(d)
+                    if provider:
+                        return provider
+                    nxt = d.get("parent_session_id")
+                    cur = str(nxt).strip() if nxt else ""
+                return None
+
+            row = fetch_by(id_col, sid)
+            if row is None:
+                return None
+            start = row
+            sk = str(row.get("session_key") or "").strip()
+            if sk and "session_key" in cols and "started_at" in cols:
+                tip = fetch_by("session_key", sk)
+                if tip is not None:
+                    start = tip
+            provider = _provider_from_session_row(start)
+            if provider:
+                return provider
+            provider = climb(str(start.get(id_col) or ""))
+            if provider:
+                return provider
+            if start is not row:
+                return climb(sid)
+            return None
         finally:
             con.close()
     except Exception:
         return None
-    return None
 
 
 def _config_provider() -> str:

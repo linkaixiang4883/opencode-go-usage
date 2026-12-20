@@ -426,6 +426,42 @@ check("⑨ 行不存在 → None", m._session_provider("ghost") is None)
 _r_loop = m._session_provider("loop-a")
 check("⑨ 成环不挂（回 None）", _r_loop is None, str(_r_loop))
 check("⑨ 空 id → None", m._session_provider("") is None)
+# v1.0.8 实测形态（2026-12-20）：桌面传的 stored id 是谱系根；根行还留着切换前的旧 provider，
+# 新段 tip 才是当前 provider——必须下钻到同 session_key 的最新行
+_con2 = _sq.connect(str(_tmp_home / "state.db"))
+_con2.execute("ALTER TABLE sessions ADD COLUMN session_key TEXT")
+_con2.execute("ALTER TABLE sessions ADD COLUMN started_at REAL")
+_KEY = "agent:main:local:dm:line-root"
+_con2.execute(
+    "INSERT INTO sessions (id, model_config, billing_provider, parent_session_id, session_key, started_at) "
+    "VALUES ('line-root', ?, 'opencode-go', NULL, ?, 100.0)",
+    (json.dumps({"provider": "opencode-go"}), _KEY))
+_con2.execute(
+    "INSERT INTO sessions (id, model_config, billing_provider, parent_session_id, session_key, started_at) "
+    "VALUES ('line-tip', ?, 'opencode-go', 'line-root', ?, 200.0)",
+    (json.dumps({"provider": "opendesign"}), _KEY))
+# tip 自身无声明 → 仍要上溯父链（旧路径不退化）
+_KEY2 = "agent:main:local:dm:line2-root"
+_con2.execute(
+    "INSERT INTO sessions (id, model_config, billing_provider, parent_session_id, session_key, started_at) "
+    "VALUES ('line2-root', ?, NULL, NULL, ?, 100.0)",
+    (json.dumps({"provider": "commandcode"}), _KEY2))
+_con2.execute(
+    "INSERT INTO sessions (id, model_config, billing_provider, parent_session_id, session_key, started_at) "
+    "VALUES ('line2-tip', ?, NULL, 'line2-root', ?, 200.0)",
+    ("{}", _KEY2))
+_con2.commit()
+_con2.close()
+check("⑨ 谱系根（旧 provider）→ 下钻 tip 取 opendesign", m._session_provider("line-root") == "opendesign",
+      str(m._session_provider("line-root")))
+check("⑨ 谱系 tip 自身 → opendesign", m._session_provider("line-tip") == "opendesign",
+      str(m._session_provider("line-tip")))
+check("⑨ tip 无声明时仍上溯父链", m._session_provider("line2-tip") == "commandcode",
+      str(m._session_provider("line2-tip")))
+_gate_line = client.get("/gate?model=deepseek-v4.1-flash-1214&session=line-root").json()
+check("⑨ /gate 传谱系根 → matched opendesign（session）",
+      _gate_line.get("matched") is True and _gate_line.get("provider") == "opendesign"
+      and _gate_line.get("resolvedFrom") == "session", str(_gate_line))
 m._hermes_home = _orig_home
 
 print("\n== ⑪ OpenDesign 取数（合成响应） ==")
