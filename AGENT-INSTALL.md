@@ -420,7 +420,7 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 | `README.md` | 1030 | `216eab0620f59540a57ba8044c512863a58a83bb3a4f424e571eccf4978d3708` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
-| `AGENTS.md` | 7182 | `5759948969c8c1fa6182c9aff5d647569cf2d3f8607958e00abc554d8df13be0` |
+| `AGENTS.md` | 8282 | `36fc3c2ce6956042d4f540b5767df31b709db21223bf4d0cce5d7fb1b172ddbe` |
 
 自查（可选）：
 
