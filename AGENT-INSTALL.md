@@ -418,7 +418,7 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 | `tests/test_plugin_api.py` | 38256 | `df4c4422b5856ce4ee4cc9e7c2a49ea1cbc0a8f7ace1bf780abffb139391f908` |
 | `tests/desktop_smoke.mjs` | 24785 | `3939d27a8ff2b782d7fbd7ddcfe23558edb87f7e26bd98155bab5c0c77446fb0` |
 | `README.md` | 1030 | `216eab0620f59540a57ba8044c512863a58a83bb3a4f424e571eccf4978d3708` |
-| `LICENSE` | 1068 | `96f3a1b1f03cc6d726478981328046fba99ede4d31a27fac0db9c66bb8b2323d` |
+| `LICENSE` | 1072 | `fabba658a257662ac24e4dcd12ef5aa7fe947b81595098efd6f88242dc730de9` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
 | `AGENTS.md` | 8282 | `36fc3c2ce6956042d4f540b5767df31b709db21223bf4d0cce5d7fb1b172ddbe` |
