@@ -4,6 +4,12 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [Unreleased]
+
+### Added
+
+- 添加 MIT 许可证：仓库根 `LICENSE`，`plugin.yaml` 增加 `license: MIT`。
+
 ## [1.4.3] - 2026-12-20
 
 ### Fixed

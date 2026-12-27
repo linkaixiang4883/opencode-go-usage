@@ -405,11 +405,11 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 
 ## 附录 A：文件清单与校验和
 
-安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 12 个文件（含仓库根 `README.md` / `.gitignore` / `.gitattributes`） + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
+安装完在 `$HH/plugins/opencode-go-usage/` 下应恰好是这 13 个文件（含仓库根 `README.md` / `LICENSE` / `.gitignore` / `.gitattributes`） + 两份文档 `AGENT-INSTALL.md`、`CHANGELOG.md`（文档不参与校验；`__pycache__/` 是运行期产物，可出现）：
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `plugin.yaml` | 1017 | `ed19719bef710f462c705b118ffc55ecb24280495301c26a22cfa1303871feec` |
+| `plugin.yaml` | 1030 | `f8577df2439ea358fb02e4ec6dad6f1184de91620323c02b7a160dbba98430a3` |
 | `__init__.py` | 718 | `e80ecf90e5f83917ff4151017a4dfa3634b361afa62860dbf8765f782a8a0258` |
 | `dashboard/manifest.json` | 540 | `6db49677bde08b8be7a28193b899ca6e88508b9f08cdcbdac197d2ecd3c59089` |
 | `dashboard/plugin_api.py` | 46093 | `92344cd81b105d88b3ab3b2416ed048c509a7f97e5ee9e81ca87d4fa7f79c775` |
@@ -418,6 +418,7 @@ App 下次 reconcile 会自动重拷桌面半（不需要你手改 `desktop-plug
 | `tests/test_plugin_api.py` | 38256 | `df4c4422b5856ce4ee4cc9e7c2a49ea1cbc0a8f7ace1bf780abffb139391f908` |
 | `tests/desktop_smoke.mjs` | 24785 | `3939d27a8ff2b782d7fbd7ddcfe23558edb87f7e26bd98155bab5c0c77446fb0` |
 | `README.md` | 1030 | `216eab0620f59540a57ba8044c512863a58a83bb3a4f424e571eccf4978d3708` |
+| `LICENSE` | 1068 | `96f3a1b1f03cc6d726478981328046fba99ede4d31a27fac0db9c66bb8b2323d` |
 | `.gitignore` | 73 | `e1c067a59d37b185cca7a72105cee017f7c201052f07a0b38737eb3892d8b412` |
 | `.gitattributes` | 125 | `61aad4d332ad86cf49f25e2bcc9b5b9cac06b5e60115b3b15530a672a68248cd` |
 | `AGENTS.md` | 8282 | `36fc3c2ce6956042d4f540b5767df31b709db21223bf4d0cce5d7fb1b172ddbe` |
