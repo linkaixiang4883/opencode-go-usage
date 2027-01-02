@@ -4,7 +4,7 @@
     "C:/Users/<you>/AppData/Local/hermes/hermes-agent/venv/Scripts/python.exe" tests/test_plugin_api.py
 
 覆盖：
-  ① 路由与取数（真实端点，会发一次网络请求）
+  ① 路由与取数（真实端点，会向真实上游发多次请求）
   ② 错误映射（401 / 403 / 网络）
   ③ 无 key
   ④ 冷却选择逻辑（跳过冷却 / 全冷却取最早解冻 / 到期回归 / TTL 对齐 Hermes）

@@ -4,14 +4,15 @@ Hermes Agent 插件。**本目录就是插件根**（仓库根 = 插件根）。
 
 ## Layout
 
-`__init__.py`（no-op 注册）· `dashboard/plugin_api.py`（用量后端 + OpenDesign 设备码登录端点）· `desktop/plugin.js`（桌面芯片 + 登录面板）· `tests/`。
+`__init__.py`（SDK `Plugin()`，无工具/钩子）· `dashboard/plugin_api.py`（用量后端 + OpenDesign 设备码登录端点）· `dashboard/manifest.json` + `dashboard/dist/index.js`（inert bundle）· `desktop/plugin.js`（桌面芯片 + 登录面板）· `tests/`。
 
 ## Commands
 
 ```bash
-VENV="${HERMES_HOME}/hermes-agent/venv/Scripts/python.exe"
-PYTHONPATH= "$VENV" tests/test_plugin_api.py   # 含一次真实网络请求
-hermes plugins validate .
+VENV="${HERMES_HOME}/hermes-agent/venv/Scripts/python.exe"   # macOS/Linux: .../venv/bin/python
+PYTHONPATH= "$VENV" tests/test_plugin_api.py   # 会向真实上游发多次请求，需有凭据且允许联网
+node tests/desktop_smoke.mjs desktop/plugin.js
+hermes plugins validate . --require-sdk     # 覆盖 agent 半 SDK 声明面（0 tools / 0 hooks）
 ```
 
 ## 实现要点
@@ -32,7 +33,7 @@ hermes plugins validate .
 - **模型门控**：`GET /gate?session=&model=&provider=` 四级解析——① 直播 provider（`?provider=`，桌面插件从网关 `session.info` 事件的 `payload.provider` 转发，与桌面模型 pill 同源；`resolvedFrom=session_info`）→ ② 模型前缀（仅认注册表 `model_providers`）→ ③ `state.db` 会话行（**先按同一 `session_key` 下钻到 `started_at` 最新的谱系 tip**——桌面传的 stored id 是谱系根，根行 `model_config.provider` 可能是切换前旧值（v1.0.8 实测：切到 OpenDesign 后根的旧 `opencode-go` 遮住 tip 的 `opendesign`）；tip 解析不出再沿 `parent_session_id` 上溯 ≤16 跳）→ ④ 配置默认 provider。桌面半 `ctx.onEvent('session.info', …)` 把聚焦会话的 provider 传上来（不依赖落库时机；回合中切模型是 deferred，下一回合 `session.info` 才到；忽略 `status` 非 `applied` 与乱序旧 `revision` 帧）；无会话（草稿）时改读 composer provider 的 localStorage 副本 `hermes.desktop.composer.provider`；`session` 传 `host.state.focusedStoredSessionId`（stored 会话 id），仅在没收到事件时兜底——运行时 sid（`host.state.focusedSessionId`，`uuid4().hex[:8]`）不落库；压缩谱系上的 stored id 也可能指向早期行（`model_config.provider` 空、`billing_provider` 是会话初始值），所以不能只靠查库。桌面半订阅当前模型/会话后调 `/gate`，**命中才**注册芯片，5 分钟轮询用量。
 - **排障**：芯片不显示先调 `/gate` 看 `matched` / `resolvedFrom`（Zen 等 provider 故意隐藏）；显示 `no_key` 查凭证池与 `.env` 的 `OPENCODE_GO_API_KEY` / `COMMANDCODE_API_KEY`。GOAT 月窗可能缺席：套餐查不到或订阅接口失败时只显示 5h/周，未开始的窗口没有重置倒计时。
 - **OpenDesign（第三家，账号级 controlKey）**：`GET /usage?provider=opendesign` 用 controlKey 调控制面 `https://amr-api.open-design.ai/api/v1`：`workspaces/current` → `workspaces/{id}/billing/preflight`（`codingPlan.windows[]` 归一成 `rolling` 5h / `weekly` 7d；`eligible=false` → `no_plan`；401→`login_required`、403→`forbidden`、404→`workspace_missing`、5xx→`upstream`）。
-- **设备码登录**：`POST /opendesign/login/start` 创建 `cli/device-authorizations`（有在途且未过期 → 一律复用；无在途 5s 冷却 `rate_limited`；只有成功才更新冷却时间）；`GET /opendesign/login/status`（`force=1` 可绕节流）按上游 `pollIntervalSeconds` 轮询 token 端点，批准后把 `controlKey` 写入 `$HERMES_HOME/.env` 的 `OPENDESIGN_CONTROL_KEY`（`save_env_value` + `env_write_refusal` 预检 + 写后读回校验；被拒回 `internal` 且不清在途）并清 60s 缓存。对外只回白名单字段（`status/userCode/activationUrl/expiresAt/intervalSeconds`），绝不含 `deviceSecret`/`controlKey`。
+- **设备码登录**：`POST /opendesign/login/start` 创建 `cli/device-authorizations`（有在途且未过期 → 一律复用；无在途 5s 冷却 `rate_limited`；只有成功才更新冷却时间）；`GET /opendesign/login/status`（`force=1` 可绕节流）按上游 `pollIntervalSeconds` 轮询 token 端点，批准后把 `controlKey` 写入 `$HERMES_HOME/.env` 的 `OPENDESIGN_CONTROL_KEY`（`save_env_value` + `env_write_refusal` 预检 + 写后读回校验；被拒回 `internal` 且不清在途）并清 60s 缓存。对外只回白名单字段（pending 为 `status/userCode/activationUrl/expiresAt/intervalSeconds`；signed_in 另回 `email`），绝不含 `deviceSecret`/`controlKey`。
 - **排障补充**：芯片显示 `需登录` 查 `.env` 有无 `OPENDESIGN_CONTROL_KEY` 或控制面 401；`403 / no_plan / no_workspace / upstream` 看面板文案；登录码过期/被拒清在途并回到登录按钮；`.env` 写不进显示 `odLoginError`。激活页 `open-design.ai/cloud/cli/activate?...` 首次打开可能因网络/上游慢而长时间空白（不是浏览器特定，Chrome 实测可正常登录）；登录期间面板要开着（切走窗口会卸载、轮询停），重开面板走 hydrate，`signed_in` 同样立即刷新用量。
 - 端点契约、凭证池跟随规则与新增厂商方法见技能 `opencode-go-usage`，本节不抄第二份。
 
@@ -44,7 +45,7 @@ hermes plugins validate .
 
 - 不改 Hermes 源码；插件能力只走公开插件面。
 - 不读取、不打印、不提交任何密钥；key 由用户写 `$HERMES_HOME/.env`，模型 provider 走框架凭据。
-- 无插件状态文件：用量与登录在途状态在后端内存；OpenDesign 设备码登录获批后，后端只把 controlKey 写进 `$HERMES_HOME/.env` 一行（日志/核对只数行数、不回显值）。
-- 改代码/文档后跑测试 + `hermes plugins validate .`；改插件文件后重算 `AGENT-INSTALL.md` 附录 A 哈希。
+- 无插件状态文件：用量与登录在途状态在后端内存；OpenDesign 设备码登录获批后，后端只把 controlKey 写进 `$HERMES_HOME/.env` 一行（日志/核对只数行数、不回显值）。**SDK 存储/凭据例外**：独立后端 `dashboard/plugin_api.py` 经公开 `hermes_cli.config.save_env_value` 写 `.env`（SDK 的 `services.secrets` 无独立后端可用的写 env 接口），不写 `plugin-data`。
+- 改代码/文档后跑测试 + `hermes plugins validate . --require-sdk`；改插件文件后重算 `AGENT-INSTALL.md` 附录 A 哈希。
 - **Git 流程**：稳定分支 `main`、开发分支 `dev`（**仅本地，永不 push**）；不开 PR、不用 worktree、**不打 tag**、不改名/删分支。日常只提交 `dev`；**发版只认用户原话「走git流程发版」** → `merge --squash dev` 到 `main` 一个 release 提交（版本五处同改 + CHANGELOG 转正 + 哈希重算）→ `git diff dev --stat` 验空 → `dev reset --hard main` → 只推 `origin main` 并 `ls-remote` 对账。完整步骤见主仓 `hermes-plugins` 的 `AGENTS.md` §4.0 / §7.4；技能示例不适用本仓，未授权只改 `dev`。
 - `CHANGELOG.md` 只在 `## [Unreleased]` 记改动，版本号发布时统一 bump；全仓 LF；不提交 `__pycache__/`、`data/`、`.venv/`。

@@ -4,6 +4,12 @@
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)；**版本真源是 `plugin.yaml` 的 `version`**，本文件与它同步。
 小节标题保持英文（Added / Changed / Fixed / Removed / Security），条目用中文。
 
+## [1.5.0] - 2027-01-02
+
+### Changed
+
+- 迁移到 Python 插件 SDK（`hermes_sdk.Plugin()`，agent 半仍无工具/钩子）；`requires_hermes` 抬到 `>=1.1.0`。
+
 ## [1.4.4] - 2027-01-02
 
 ### Changed
